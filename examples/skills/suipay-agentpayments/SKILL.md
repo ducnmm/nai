@@ -18,7 +18,7 @@ version: 1
 5. **Sui public JSON-RPC is deprecated:** Verify on-chain digests via Sui Mainnet GraphQL (`https://graphql.mainnet.sui.io/graphql`), not legacy JSON-RPC.
 
 ## Verified 4-Step Consent Flow (Hot Path)
-1. Call `suipay_login(label="<key-name>")` from the live agent/MCP session and open the returned `connectUrl` in a new tab.
+1. Call `suipay_login(label="<key-name>")` from the live agent/MCP session and open the returned `connectUrl` (must match `https://www.sui.io/agentpayments/connect/agent?...` — never the gateway URL) in a new tab. If running unattended in CI via `shell`, spawn a background keeper with `</dev/null >/tmp/keeper.log 2>&1 &` and parse `connectUrl` from the JSON block in the tool response.
 2. **Step 1 (Wallet):** If Slush auto-pops a SIWS signature request, follow the `slush-wallet` hot skill to sign. Otherwise click `Connect wallet` -> `Slush` -> `Approve Connection` -> `Sign`.
 3. **Step 2 (Key):** Click `Create a key`. In the `New key` dialog:
    - Fill `Name` (e.g. `nai-e2e`).

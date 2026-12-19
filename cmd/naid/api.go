@@ -393,6 +393,9 @@ func (d *Daemon) handleShell(w http.ResponseWriter, r *http.Request) {
 		cmd.Dir = req.Cwd
 	}
 	cmd.Env = append(os.Environ(), "DISPLAY="+d.display)
+	// Prevent background child processes (e.g. `nohup ... &`) from holding Go's stdout/stderr
+	// pipes open forever after bash exits or the command timeout fires.
+	cmd.WaitDelay = 2 * time.Second
 
 	var stdout, stderr bytes.Buffer
 	if watchFile != nil {
