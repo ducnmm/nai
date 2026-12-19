@@ -1,7 +1,11 @@
-.PHONY: build install image app clean
+.PHONY: build test install image app clean
 
 build:
 	go build -trimpath -ldflags="-s -w" -o ./bin/nai ./cmd/nai
+
+test:
+	go vet ./...
+	go test -v ./...
 
 install: build
 	mkdir -p $(HOME)/.local/bin

@@ -295,3 +295,25 @@ func Resolve(box, input, currentURL string) (string, string, EntryMeta, error) {
 	}
 	return val, key, meta, nil
 }
+
+// ContainsSecretValue checks whether text accidentally embeds any raw secret value stored for box.
+// Returns the matching secret key name without ever revealing the value.
+func ContainsSecretValue(box, text string) (string, bool) {
+	if strings.TrimSpace(box) == "" || text == "" {
+		return "", false
+	}
+	keys, err := ListKeys(box)
+	if err != nil {
+		return "", false
+	}
+	for _, k := range keys {
+		val, found, err := readValue(box, k)
+		if err != nil || !found || len(val) < 4 {
+			continue
+		}
+		if strings.Contains(text, val) {
+			return k, true
+		}
+	}
+	return "", false
+}

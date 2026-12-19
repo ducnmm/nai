@@ -18,12 +18,28 @@ final class MirrorWebBridge: ObservableObject {
     }
 }
 
+final class ClipboardMessageHandler: NSObject, WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "naiClipboard", let text = message.body as? String, !text.isEmpty else { return }
+        let pb = NSPasteboard.general
+        if pb.string(forType: .string) != text {
+            pb.clearContents()
+            pb.setString(text, forType: .string)
+        }
+    }
+}
+
 struct VNCWebView: NSViewRepresentable {
     let url: URL
     let bridge: MirrorWebBridge
 
+    func makeCoordinator() -> ClipboardMessageHandler {
+        ClipboardMessageHandler()
+    }
+
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
+        cfg.userContentController.add(context.coordinator, name: "naiClipboard")
         let wv = WKWebView(frame: .zero, configuration: cfg)
         wv.setValue(false, forKey: "drawsBackground")
         bridge.webView = wv
@@ -36,6 +52,10 @@ struct VNCWebView: NSViewRepresentable {
         if nsView.url?.host != url.host || nsView.url?.port != url.port {
             nsView.load(URLRequest(url: url))
         }
+    }
+
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: ClipboardMessageHandler) {
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "naiClipboard")
     }
 }
 
@@ -243,12 +263,12 @@ struct MirrorWindowView: View {
                             Task { await manager.launchApp(uiPort: b.ui_port, app: "terminal") }
                         }
 
-                        railIconButton(id: "paste", symbol: "doc.on.clipboard", help: "Paste Mac Clipboard") {
+                        railIconButton(id: "paste", symbol: "doc.on.clipboard", help: "Paste Mac Clipboard (⌘V)") {
                             if let clip = NSPasteboard.general.string(forType: .string), !clip.isEmpty {
                                 Task {
-                                    await manager.sendClipboard(uiPort: b.ui_port, text: clip)
+                                    await manager.sendClipboard(uiPort: b.ui_port, text: clip, paste: true)
                                     bridge.pasteText(clip)
-                                    flashToast("Pasted clipboard")
+                                    flashToast("Pasted from Mac")
                                 }
                             } else {
                                 flashToast("Clipboard empty")
@@ -409,6 +429,8 @@ struct MirrorWindowView: View {
 
 // Pure borderless resizable NSWindow: contentRect == window.frame to the exact pixel (ZERO top clipping!)
 final class FramelessMirrorWindow: NSWindow {
+    var onShortcut: ((String) -> Void)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
 
@@ -419,6 +441,36 @@ final class FramelessMirrorWindow: NSWindow {
     override func performMiniaturize(_ sender: Any?) {
         miniaturize(sender)
     }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if mods == .command {
+            switch key {
+            case "v":
+                onShortcut?("paste")
+                return true
+            case "c":
+                onShortcut?("copy")
+                return true
+            case "x":
+                onShortcut?("cut")
+                return true
+            case "a":
+                onShortcut?("select_all")
+                return true
+            case "z":
+                onShortcut?("undo")
+                return true
+            default:
+                break
+            }
+        } else if mods == [.command, .shift], key == "z" {
+            onShortcut?("redo")
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 @MainActor
@@ -426,6 +478,7 @@ final class MirrorWindowManager: NSObject, NSWindowDelegate {
     private var windows: [String: NSWindow] = [:]
     private var expandedState: [String: Bool] = [:]
     private var boxAspect: [String: CGSize] = [:]
+    private var windowManagerRef: BoxManager?
 
     private func compactFrame(aspect: CGSize, on screen: NSScreen) -> NSRect {
         let vf = screen.visibleFrame
@@ -502,6 +555,14 @@ final class MirrorWindowManager: NSObject, NSWindowDelegate {
         win.collectionBehavior = [.managed, .participatesInCycle]
         win.isReleasedWhenClosed = false
         win.delegate = self
+        self.windowManagerRef = manager
+
+        let boxName = box.name
+        win.onShortcut = { [weak self] action in
+            Task { @MainActor in
+                await self?.handleShortcut(action, boxName: boxName)
+            }
+        }
 
         let content = MirrorWindowView(
             boxName: box.name,
@@ -516,7 +577,60 @@ final class MirrorWindowManager: NSObject, NSWindowDelegate {
         win.setFrame(initialFrame, display: true)
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        Task { await manager.setTheme(uiPort: box.ui_port, theme: manager.isDarkMode ? "dark" : "light") }
+        Task {
+            await manager.setTheme(uiPort: box.ui_port, theme: manager.isDarkMode ? "dark" : "light")
+            if let clip = NSPasteboard.general.string(forType: .string), !clip.isEmpty {
+                await manager.sendClipboard(uiPort: box.ui_port, text: clip, paste: false)
+            }
+        }
+    }
+
+    private func handleShortcut(_ action: String, boxName: String) async {
+        guard let manager = windowManagerRef,
+              let box = manager.boxes.first(where: { $0.name == boxName }),
+              box.isRunning else { return }
+        switch action {
+        case "paste":
+            if let clip = NSPasteboard.general.string(forType: .string), !clip.isEmpty {
+                await manager.sendClipboard(uiPort: box.ui_port, text: clip, paste: true)
+            } else {
+                await manager.sendKey(uiPort: box.ui_port, combo: "smart_paste")
+            }
+        case "copy":
+            await manager.sendKey(uiPort: box.ui_port, combo: "smart_copy")
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if let text = await manager.readClipboard(uiPort: box.ui_port), !text.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+        case "cut":
+            await manager.sendKey(uiPort: box.ui_port, combo: "smart_cut")
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if let text = await manager.readClipboard(uiPort: box.ui_port), !text.isEmpty {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+            }
+        case "select_all":
+            await manager.sendKey(uiPort: box.ui_port, combo: "ctrl+a")
+        case "undo":
+            await manager.sendKey(uiPort: box.ui_port, combo: "ctrl+z")
+        case "redo":
+            await manager.sendKey(uiPort: box.ui_port, combo: "ctrl+shift+z")
+        default:
+            break
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        guard let win = notification.object as? NSWindow,
+              let manager = windowManagerRef else { return }
+        for (name, w) in windows where w === win {
+            guard let box = manager.boxes.first(where: { $0.name == name }), box.isRunning else { return }
+            if let clip = NSPasteboard.general.string(forType: .string), !clip.isEmpty {
+                Task { await manager.sendClipboard(uiPort: box.ui_port, text: clip, paste: false) }
+            }
+            break
+        }
     }
 
     func windowWillClose(_ notification: Notification) {

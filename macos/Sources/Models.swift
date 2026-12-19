@@ -89,17 +89,28 @@ enum ShellRunner {
         return env
     }
 
-    static var naiBinary: String {
+    static func findBinary(_ name: String) -> String {
         let candidates = [
-            "\(home)/.local/bin/nai",
-            "/opt/homebrew/bin/nai",
-            "/usr/local/bin/nai",
+            "\(home)/.local/bin/\(name)",
+            "/opt/homebrew/bin/\(name)",
+            "/usr/local/bin/\(name)",
+            "\(home)/.orbstack/bin/\(name)",
+            "/Applications/Docker.app/Contents/Resources/bin/\(name)",
+            "/usr/bin/\(name)",
         ]
         for c in candidates where FileManager.default.isExecutableFile(atPath: c) {
             return c
         }
-        return "\(home)/.local/bin/nai"
+        return "/usr/bin/env"
     }
+
+    static var naiBinary: String {
+        let found = findBinary("nai")
+        return found == "/usr/bin/env" ? "\(home)/.local/bin/nai" : found
+    }
+
+    static var dockerBinary: String { findBinary("docker") }
+    static var colimaBinary: String { findBinary("colima") }
 
     struct Output {
         let code: Int32

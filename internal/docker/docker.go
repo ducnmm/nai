@@ -218,7 +218,12 @@ func Up(opts UpOptions) (*BoxMeta, bool, error) {
 	homeDir := filepath.Join(boxDir, "home")
 	profileDir := filepath.Join(boxDir, "profile")
 	extDir := filepath.Join(boxDir, "extensions")
-	for _, d := range []string{homeDir, profileDir, extDir} {
+	naiHome, err := HomeDir()
+	if err != nil {
+		return nil, false, err
+	}
+	skillsDir := filepath.Join(naiHome, "skills")
+	for _, d := range []string{homeDir, profileDir, extDir, skillsDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return nil, false, err
 		}
@@ -257,6 +262,7 @@ func Up(opts UpOptions) (*BoxMeta, bool, error) {
 		"-p", fmt.Sprintf("127.0.0.1:%d:6080", uiPort),
 		"-p", fmt.Sprintf("127.0.0.1:%d:9222", cdpPort),
 		"-v", fmt.Sprintf("%s:/home/nai", homeDir),
+		"-v", fmt.Sprintf("%s:/home/nai/.nai/skills:ro", skillsDir),
 		"-v", fmt.Sprintf("%s:/data/profile", profileDir),
 		"-v", fmt.Sprintf("%s:/data/extensions", extDir),
 		"-e", "NAI_BOX_NAME=" + opts.Name,

@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -14,23 +16,29 @@ import (
 	"nai/internal/cdp"
 	"nai/internal/ext"
 	"nai/internal/secrets"
+	"nai/internal/skills"
 )
 
 type Server struct {
-	boxName string
-	uiPort  int
-	cdpPort int
-	cdp     *cdp.Client
-	box     *boxclient.Client
+	boxName      string
+	uiPort       int
+	cdpPort      int
+	cdp          *cdp.Client
+	box          *boxclient.Client
+	trace        *skills.TraceRecorder
+	hintMu       sync.Mutex
+	hintedSkills map[string]bool
 }
 
 func New(boxName string, uiPort, cdpPort int) *Server {
 	return &Server{
-		boxName: boxName,
-		uiPort:  uiPort,
-		cdpPort: cdpPort,
-		cdp:     cdp.New(cdpPort),
-		box:     boxclient.New(uiPort),
+		boxName:      boxName,
+		uiPort:       uiPort,
+		cdpPort:      cdpPort,
+		cdp:          cdp.New(cdpPort),
+		box:          boxclient.New(uiPort),
+		trace:        skills.NewTraceRecorder(80),
+		hintedSkills: make(map[string]bool),
 	}
 }
 
@@ -48,11 +56,60 @@ func notifyMac(title, body string) {
 	_ = exec.Command("osascript", "-e", script).Start()
 }
 
+func (s *Server) buildInstructions() string {
+	all, _ := skills.List()
+	return fmt.Sprintf(`nai sandbox guide (box=%s):
+
+COLD USE (first time on an app/flow):
+- Always call snapshot(wait_ms=2000) before act(op="click"|"fill") to obtain fresh @eN refs.
+- Browser extensions (like Slush wallet) open separate targets shown as (ext-popup) in pages(action="list"). Switch via pages(action="select", target_id=...) and re-snapshot.
+- Passwords/secrets: NEVER ask the user to paste plaintext. Call inspect(what="secrets") and pass value="$secret:<key>" to act(op="fill") (enforced via Keychain + origin allowlist + password-input guard).
+- Browser-native OS prompts (e.g. Chromium "Local network access" permission bubble) live outside the DOM: call screen() to inspect coordinates, then click with OS-level input(op="click", x=..., y=...).
+- Shell commands run inside the isolated Linux box and stream live into a minimized "Agent Shell" taskbar terminal so the human can inspect anytime.
+
+HOT USE (reusable skills — Cold -> Hot promotion):
+- Before exploring a known site or wallet cold, check if a hot skill matches below or via skill(action="match") and read it with skill(action="read", name="...").
+- After solving a new multi-step flow cold, call skill(action="trace") to review what worked, then distill verified steps and gotchas into a SKILL.md via skill(action="save") so future runs execute hot in far fewer turns.
+
+Installed hot skills:
+%s`, s.boxName, skills.FormatIndex(all))
+}
+
+func (s *Server) hotSkillHint(urls []string) string {
+	if len(urls) == 0 {
+		return ""
+	}
+	all, err := skills.List()
+	if err != nil || len(all) == 0 {
+		return ""
+	}
+	matched := skills.Match(all, urls, "")
+	if len(matched) == 0 {
+		return ""
+	}
+	s.hintMu.Lock()
+	defer s.hintMu.Unlock()
+	var fresh []string
+	for _, sk := range matched {
+		if !s.hintedSkills[sk.Name] {
+			s.hintedSkills[sk.Name] = true
+			fresh = append(fresh, sk.Name)
+		}
+	}
+	if len(fresh) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n[hot skill matched: %s — call skill(action=\"read\", name=%q) for verified steps & gotchas]",
+		strings.Join(fresh, ", "), fresh[0])
+}
+
 func (s *Server) RunStdio(ctx context.Context) error {
 	srv := mcp.NewServer(&mcp.Implementation{
 		Name:    "nai",
-		Version: "0.3.0",
-	}, nil)
+		Version: "0.5.0",
+	}, &mcp.ServerOptions{
+		Instructions: s.buildInstructions(),
+	})
 
 	// 1. pages
 	type pagesArgs struct {
@@ -65,15 +122,19 @@ func (s *Server) RunStdio(ctx context.Context) error {
 		Name:        "pages",
 		Description: "List, select, open, or close browser tabs and extension popups (including chrome-extension:// wallets like Slush).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a pagesArgs) (*mcp.CallToolResult, any, error) {
+		start := time.Now()
 		switch a.Action {
 		case "", "list":
 			targets, err := s.cdp.ListTargets(ctx)
 			if err != nil {
+				s.trace.Record("pages", "list", "", false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
 			active := s.cdp.ActiveID()
 			var b strings.Builder
+			urls := make([]string, 0, len(targets))
 			for _, t := range targets {
+				urls = append(urls, t.URL)
 				mark := " "
 				if t.ID == active {
 					mark = "*"
@@ -87,16 +148,21 @@ func (s *Server) RunStdio(ctx context.Context) error {
 			if b.Len() == 0 {
 				b.WriteString("(no open pages)")
 			}
-			return textResult(b.String()), nil, nil
+			out := b.String() + s.hotSkillHint(urls)
+			s.trace.Record("pages", fmt.Sprintf("list (%d targets)", len(targets)), "", true, "", time.Since(start))
+			return textResult(out), nil, nil
 
 		case "select":
 			if a.TargetID == "" {
 				return nil, nil, fmt.Errorf("target_id is required for select")
 			}
 			if err := s.cdp.SelectTarget(ctx, a.TargetID); err != nil {
+				s.trace.Record("pages", "select "+a.TargetID, "", false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
-			return textResult("selected target " + a.TargetID), nil, nil
+			curURL, _ := s.cdp.ActiveURL(ctx)
+			s.trace.Record("pages", "select "+a.TargetID, curURL, true, "", time.Since(start))
+			return textResult("selected target " + a.TargetID + s.hotSkillHint([]string{curURL})), nil, nil
 
 		case "open":
 			if a.URL == "" {
@@ -107,12 +173,15 @@ func (s *Server) RunStdio(ctx context.Context) error {
 			}
 			t, err := s.cdp.OpenURL(ctx, a.URL, a.NewTab)
 			if err != nil {
+				s.trace.Record("pages", "open", a.URL, false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
+			s.trace.Record("pages", "open", a.URL, true, "", time.Since(start))
+			hint := s.hotSkillHint([]string{a.URL})
 			if t != nil {
-				return textResult(fmt.Sprintf("opened [%s] %s", t.ID[:min(8, len(t.ID))], a.URL)), nil, nil
+				return textResult(fmt.Sprintf("opened [%s] %s%s", t.ID[:min(8, len(t.ID))], a.URL, hint)), nil, nil
 			}
-			return textResult("navigated to " + a.URL), nil, nil
+			return textResult("navigated to " + a.URL + hint), nil, nil
 
 		case "close":
 			id := a.TargetID
@@ -123,8 +192,10 @@ func (s *Server) RunStdio(ctx context.Context) error {
 				return nil, nil, fmt.Errorf("no target to close")
 			}
 			if err := s.cdp.CloseTarget(ctx, id); err != nil {
+				s.trace.Record("pages", "close "+id, "", false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
+			s.trace.Record("pages", "close "+id, "", true, "", time.Since(start))
 			return textResult("closed target " + id), nil, nil
 
 		default:
@@ -141,15 +212,19 @@ func (s *Server) RunStdio(ctx context.Context) error {
 		Name:        "snapshot",
 		Description: "Return a DOM-ordered compact accessibility tree with headings and short @eN refs. Pass wait_ms (e.g. 2000) when waiting for an extension popup to hydrate.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a snapshotArgs) (*mcp.CallToolResult, any, error) {
+		start := time.Now()
 		interOnly := true
 		if a.InteractiveOnly != nil {
 			interOnly = *a.InteractiveOnly
 		}
 		tree, err := s.cdp.Snapshot(ctx, interOnly, a.WaitMs)
 		if err != nil {
+			s.trace.Record("snapshot", "snapshot", "", false, err.Error(), time.Since(start))
 			return nil, nil, err
 		}
-		return textResult(tree), nil, nil
+		curURL, _ := s.cdp.ActiveURL(ctx)
+		s.trace.Record("snapshot", "snapshot", curURL, true, "", time.Since(start))
+		return textResult(tree + s.hotSkillHint([]string{curURL})), nil, nil
 	})
 
 	// 3. act
@@ -163,25 +238,32 @@ func (s *Server) RunStdio(ctx context.Context) error {
 		Name:        "act",
 		Description: "Interact with the active page via @eN refs. For passwords, pass value='$secret:<key>' (check inspect(what='secrets') for allowed key names) to fill blindly without exposing plaintext.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a actArgs) (*mcp.CallToolResult, any, error) {
+		start := time.Now()
 		if _, err := s.box.WaitForAgent(ctx, 0); err != nil {
 			return nil, nil, err
 		}
+		curURL, _ := s.cdp.ActiveURL(ctx)
 		switch a.Op {
 		case "click":
 			if err := s.cdp.ClickRef(ctx, a.Ref); err != nil {
+				s.trace.Record("act", "click "+a.Ref, curURL, false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
+			s.trace.Record("act", "click "+a.Ref, curURL, true, "", time.Since(start))
 			return textResult("clicked " + a.Ref), nil, nil
+
 		case "fill":
 			var val, secretName string
 			if strings.HasPrefix(a.Value, secrets.Prefix) {
-				curURL, err := s.cdp.ActiveURL(ctx)
+				var err error
+				curURL, err = s.cdp.ActiveURL(ctx)
 				if err != nil {
 					return nil, nil, err
 				}
 				var meta secrets.EntryMeta
 				val, secretName, meta, err = secrets.Resolve(s.boxName, a.Value, curURL)
 				if err != nil {
+					s.trace.Record("act", fmt.Sprintf("fill %s (%s)", a.Ref, a.Value), curURL, false, err.Error(), time.Since(start))
 					return nil, nil, err
 				}
 				if !meta.AllowAnyType {
@@ -190,44 +272,62 @@ func (s *Server) RunStdio(ctx context.Context) error {
 						return nil, nil, err
 					}
 					if !isPw {
-						return nil, nil, fmt.Errorf("blocked: secret %q is restricted to <input type=password> (target %s is %s); pass --allow-any-type if intended for non-password fields", secretName, a.Ref, kind)
+						err := fmt.Errorf("blocked: secret %q is restricted to <input type=password> (target %s is %s); pass --allow-any-type if intended for non-password fields", secretName, a.Ref, kind)
+						s.trace.Record("act", fmt.Sprintf("fill %s ($secret:%s)", a.Ref, secretName), curURL, false, err.Error(), time.Since(start))
+						return nil, nil, err
 					}
 				}
 			} else {
 				val = a.Value
 			}
 			if err := s.cdp.FillRef(ctx, a.Ref, val); err != nil {
+				s.trace.Record("act", "fill "+a.Ref, curURL, false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
 			if secretName != "" {
+				s.trace.Record("act", fmt.Sprintf("fill %s ($secret:%s)", a.Ref, secretName), curURL, true, "", time.Since(start))
 				return textResult(fmt.Sprintf("filled %s (using $secret:%s)", a.Ref, secretName)), nil, nil
 			}
+			s.trace.Record("act", fmt.Sprintf("fill %s (%q)", a.Ref, a.Value), curURL, true, "", time.Since(start))
 			return textResult(fmt.Sprintf("filled %s", a.Ref)), nil, nil
+
 		case "select":
 			if err := s.cdp.SelectOptionRef(ctx, a.Ref, a.Value); err != nil {
+				s.trace.Record("act", "select "+a.Ref, curURL, false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
+			s.trace.Record("act", fmt.Sprintf("select %s=%q", a.Ref, a.Value), curURL, true, "", time.Since(start))
 			return textResult(fmt.Sprintf("selected %q on %s", a.Value, a.Ref)), nil, nil
+
 		case "press":
 			if err := s.cdp.PressKey(ctx, a.Value); err != nil {
+				s.trace.Record("act", "press "+a.Value, curURL, false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
+			s.trace.Record("act", "press "+a.Value, curURL, true, "", time.Since(start))
 			return textResult("pressed " + a.Value), nil, nil
+
 		case "scroll":
 			dy := 400
 			if a.Value != "" {
 				fmt.Sscanf(a.Value, "%d", &dy)
 			}
 			if err := s.cdp.Scroll(ctx, dy); err != nil {
+				s.trace.Record("act", "scroll", curURL, false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
+			s.trace.Record("act", fmt.Sprintf("scroll %dpx", dy), curURL, true, "", time.Since(start))
 			return textResult(fmt.Sprintf("scrolled %dpx", dy)), nil, nil
+
 		case "wait":
 			msg, err := s.cdp.Wait(ctx, a.Value, a.TimeoutMs)
 			if err != nil {
+				s.trace.Record("act", "wait "+a.Value, curURL, false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
+			s.trace.Record("act", "wait "+a.Value, curURL, true, "", time.Since(start))
 			return textResult(msg), nil, nil
+
 		default:
 			return nil, nil, fmt.Errorf("unknown act op: %s", a.Op)
 		}
@@ -326,6 +426,7 @@ func (s *Server) RunStdio(ctx context.Context) error {
 		Name:        "input",
 		Description: "OS-level mouse and keyboard fallback via xdotool (supports $secret:<key> for op='type').",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a inputArgs) (*mcp.CallToolResult, any, error) {
+		start := time.Now()
 		txt := a.Text
 		secretName := ""
 		if a.Op == "type" && strings.HasPrefix(txt, secrets.Prefix) {
@@ -333,6 +434,7 @@ func (s *Server) RunStdio(ctx context.Context) error {
 			var err error
 			txt, secretName, _, err = secrets.Resolve(s.boxName, txt, curURL)
 			if err != nil {
+				s.trace.Record("input", fmt.Sprintf("type (%s)", a.Text), curURL, false, err.Error(), time.Since(start))
 				return nil, nil, err
 			}
 		}
@@ -344,9 +446,17 @@ func (s *Server) RunStdio(ctx context.Context) error {
 			Combo: a.Combo,
 			Delta: a.Delta,
 		})
+		summary := fmt.Sprintf("%s (%d,%d)", a.Op, a.X, a.Y)
+		if secretName != "" {
+			summary = fmt.Sprintf("type ($secret:%s)", secretName)
+		} else if a.Op == "key" {
+			summary = "key " + a.Combo
+		}
 		if err != nil {
+			s.trace.Record("input", summary, "", false, err.Error(), time.Since(start))
 			return nil, nil, err
 		}
+		s.trace.Record("input", summary, "", true, "", time.Since(start))
 		if secretName != "" {
 			return textResult(fmt.Sprintf("input type ok (using $secret:%s)", secretName)), nil, nil
 		}
@@ -362,6 +472,7 @@ func (s *Server) RunStdio(ctx context.Context) error {
 		Name:        "ask_human",
 		Description: "Pause the agent, pop the native Nai.app mirror window to the user for manual interaction, and resume once they click Hand Back.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a askHumanArgs) (*mcp.CallToolResult, any, error) {
+		start := time.Now()
 		if a.Message == "" {
 			a.Message = "Human assistance requested"
 		}
@@ -375,8 +486,10 @@ func (s *Server) RunStdio(ctx context.Context) error {
 		notifyMac(fmt.Sprintf("nai (%s) needs you", s.boxName), a.Message)
 
 		if _, err := s.box.WaitForAgent(ctx, timeout); err != nil {
+			s.trace.Record("ask_human", a.Message, "", false, err.Error(), time.Since(start))
 			return nil, nil, fmt.Errorf("human did not hand back within %ds: %w", timeout, err)
 		}
+		s.trace.Record("ask_human", a.Message, "", true, "", time.Since(start))
 		return textResult("Human handed back control. Inspect pages/screen and continue."), nil, nil
 	})
 
@@ -388,12 +501,15 @@ func (s *Server) RunStdio(ctx context.Context) error {
 	}
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "shell",
-		Description: "Run a bash command inside the isolated Linux box (git, node, npm, python3, curl, jq, rg, tmux, sudo).",
+		Description: "Run a bash command inside the isolated Linux box (streams live into the minimized 'Agent Shell' taskbar terminal).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, a shellArgs) (*mcp.CallToolResult, any, error) {
+		start := time.Now()
 		res, err := s.box.Shell(ctx, a.Cmd, a.Cwd, a.TimeoutSec)
 		if err != nil {
+			s.trace.Record("shell", a.Cmd, "", false, err.Error(), time.Since(start))
 			return nil, nil, err
 		}
+		s.trace.Record("shell", fmt.Sprintf("exit=%d %s", res.ExitCode, a.Cmd), "", res.ExitCode == 0, "", time.Since(start))
 		var b strings.Builder
 		fmt.Fprintf(&b, "exit_code: %d\n", res.ExitCode)
 		if res.Stdout != "" {
@@ -403,6 +519,78 @@ func (s *Server) RunStdio(ctx context.Context) error {
 			fmt.Fprintf(&b, "--- stderr ---\n%s\n", strings.TrimRight(res.Stderr, "\n"))
 		}
 		return textResult(b.String()), nil, nil
+	})
+
+	// 9. skill (Cold -> Trace -> Distill -> Hot reusable playbooks)
+	type skillArgs struct {
+		Action  string `json:"action" jsonschema:"list | read | match | trace | save"`
+		Name    string `json:"name,omitempty" jsonschema:"skill name for read/save (lowercase, e.g. slush-wallet)"`
+		URL     string `json:"url,omitempty" jsonschema:"URL to match against when action='match' (defaults to active browser targets)"`
+		Query   string `json:"query,omitempty" jsonschema:"keyword query when action='match'"`
+		Scope   string `json:"scope,omitempty" jsonschema:"global (~/.nai/skills, default) | local (./.nai/skills) for save"`
+		Content string `json:"content,omitempty" jsonschema:"full SKILL.md markdown with YAML frontmatter for save"`
+		Clear   bool   `json:"clear,omitempty" jsonschema:"clear trace buffer after reading when action='trace'"`
+	}
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "skill",
+		Description: "Manage Cold->Hot skills (SKILL.md playbooks). Use 'match'/'read' before exploring an app cold, and 'trace' + 'save' after solving a new flow to promote it to a hot skill.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, a skillArgs) (*mcp.CallToolResult, any, error) {
+		switch a.Action {
+		case "", "list":
+			all, err := skills.List()
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(skills.FormatIndex(all)), nil, nil
+
+		case "read":
+			if strings.TrimSpace(a.Name) == "" {
+				return nil, nil, fmt.Errorf("name is required for action='read'")
+			}
+			sk, err := skills.Read(a.Name)
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(fmt.Sprintf("# Skill: %s (%s — %s)\n\n%s", sk.Name, sk.Scope, sk.Path, sk.Body)), nil, nil
+
+		case "match":
+			all, err := skills.List()
+			if err != nil {
+				return nil, nil, err
+			}
+			var urls []string
+			if strings.TrimSpace(a.URL) != "" {
+				urls = append(urls, a.URL)
+			} else if targets, err := s.cdp.ListTargets(ctx); err == nil {
+				for _, t := range targets {
+					urls = append(urls, t.URL)
+				}
+			}
+			matched := skills.Match(all, urls, a.Query)
+			if len(matched) == 0 {
+				return textResult("(no matching hot skills — proceed in Cold mode, then distill via skill(action='trace') + skill(action='save'))"), nil, nil
+			}
+			return textResult("Matching hot skills:\n" + skills.FormatIndex(matched)), nil, nil
+
+		case "trace":
+			out := s.trace.Format()
+			if a.Clear {
+				s.trace.Clear()
+			}
+			return textResult("Session action trace (use to distill into a hot SKILL.md via skill(action='save')):\n" + out), nil, nil
+
+		case "save":
+			sk, err := skills.Save(a.Name, a.Scope, a.Content, func(text string) (string, bool) {
+				return secrets.ContainsSecretValue(s.boxName, text)
+			})
+			if err != nil {
+				return nil, nil, err
+			}
+			return textResult(fmt.Sprintf("Saved hot skill %q (%s) -> %s", sk.Name, sk.Scope, sk.Path)), nil, nil
+
+		default:
+			return nil, nil, fmt.Errorf("unknown skill action: %s (expected list | read | match | trace | save)", a.Action)
+		}
 	})
 
 	// Dynamically register installed pi-style MCP tool plugins (~/.nai/extensions/tool/*)

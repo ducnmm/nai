@@ -83,7 +83,10 @@ final class BoxManager: ObservableObject {
         isRefreshing = true
         defer { isRefreshing = false }
 
-        let dRes = await ShellRunner.run("/opt/homebrew/bin/docker", ["info", "--format", "{{.ServerVersion}}"])
+        let dockerBin = ShellRunner.dockerBinary
+        let dRes = dockerBin == "/usr/bin/env"
+            ? await ShellRunner.run("/usr/bin/env", ["docker", "info", "--format", "{{.ServerVersion}}"])
+            : await ShellRunner.run(dockerBin, ["info", "--format", "{{.ServerVersion}}"])
         dockerOK = (dRes.code == 0)
 
         let res = await ShellRunner.runNai(["ls", "--json"])
@@ -149,7 +152,10 @@ final class BoxManager: ObservableObject {
     func startColima() async {
         busyGlobal = "Starting Colima..."
         defer { busyGlobal = nil }
-        let res = await ShellRunner.run("/opt/homebrew/bin/colima", ["start", "--cpu", "4", "--memory", "4"])
+        let colimaBin = ShellRunner.colimaBinary
+        let res = colimaBin == "/usr/bin/env"
+            ? await ShellRunner.run("/usr/bin/env", ["colima", "start", "--cpu", "4", "--memory", "4"])
+            : await ShellRunner.run(colimaBin, ["start", "--cpu", "4", "--memory", "4"])
         if res.code == 0 {
             showToast("Colima started")
             await refresh()
@@ -273,12 +279,33 @@ final class BoxManager: ObservableObject {
         _ = try? await URLSession.shared.data(for: req)
     }
 
-    func sendClipboard(uiPort: Int, text: String) async {
+    func sendClipboard(uiPort: Int, text: String, paste: Bool = false) async {
         guard let url = URL(string: "http://127.0.0.1:\(uiPort)/api/clipboard") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
+        req.timeoutInterval = 4
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text])
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text, "paste": paste])
+        _ = try? await URLSession.shared.data(for: req)
+    }
+
+    func readClipboard(uiPort: Int) async -> String? {
+        guard let url = URL(string: "http://127.0.0.1:\(uiPort)/api/clipboard") else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 3
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let text = obj["text"] as? String else { return nil }
+        return text
+    }
+
+    func sendKey(uiPort: Int, combo: String) async {
+        guard let url = URL(string: "http://127.0.0.1:\(uiPort)/api/input") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 3
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["op": "key", "combo": combo, "force": true])
         _ = try? await URLSession.shared.data(for: req)
     }
 

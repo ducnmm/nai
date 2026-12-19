@@ -212,7 +212,7 @@
       await fetch('/api/clipboard', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, paste: true }),
       });
       if (rfb) rfb.clipboardPasteFrom(text);
     };
@@ -250,6 +250,15 @@
         el('connDot').className = 'dot warn';
         el('connText').textContent = 'Reconnecting...';
         setTimeout(connectVNC, 1200);
+      });
+      rfb.addEventListener('clipboard', (e) => {
+        const text = e.detail && e.detail.text;
+        if (!text) return;
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.naiClipboard) {
+          window.webkit.messageHandlers.naiClipboard.postMessage(text);
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).catch(() => {});
+        }
       });
     }
 
