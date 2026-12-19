@@ -36,7 +36,7 @@ import SwiftUI
 let outDir = CommandLine.arguments[1]
 
 func appleSquirclePath(in rect: CGRect) -> CGPath {
-    return RoundedRectangle(cornerRadius: rect.width * 0.2237, style: .continuous).path(in: rect).cgPath
+    return RoundedRectangle(cornerRadius: rect.width * 0.262, style: .continuous).path(in: rect).cgPath
 }
 
 func makeBarPath(from p1: CGPoint, to p2: CGPoint, width: CGFloat) -> CGPath {
@@ -50,57 +50,64 @@ func makeBarPath(from p1: CGPoint, to p2: CGPoint, width: CGFloat) -> CGPath {
 
 func drawGlassBar(ctx: CGContext, from p1: CGPoint, to p2: CGPoint, width: CGFloat, alphaTop: CGFloat, alphaBot: CGFloat) {
     let pill = makeBarPath(from: p1, to: p2, width: width)
-    let cs = CGColorSpaceCreateDeviceRGB()
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
     let opts: CGGradientDrawingOptions = [.drawsBeforeStartLocation, .drawsAfterEndLocation]
 
+    // Crisp diffused blue drop shadow right beneath each frosted bar
     ctx.saveGState()
-    let shadowColor = NSColor(red: 0.03, green: 0.14, blue: 0.48, alpha: 0.34).cgColor
-    ctx.setShadow(offset: CGSize(width: 0, height: -width * 0.16), blur: width * 0.38, color: shadowColor)
+    let shadowColor = CGColor(colorSpace: cs, components: [0.00, 0.16, 0.56, 0.42])!
+    ctx.setShadow(offset: CGSize(width: 0, height: -width * 0.16), blur: width * 0.34, color: shadowColor)
     ctx.addPath(pill)
-    ctx.setFillColor(NSColor(red: 0.90, green: 0.96, blue: 1.0, alpha: 0.22).cgColor)
+    ctx.setFillColor(CGColor(colorSpace: cs, components: [0.90, 0.97, 1.00, 0.28])!)
     ctx.fillPath()
     ctx.restoreGState()
 
+    // Bright icy-white frosted-glass capsule body (luminous additive overlap where bars cross)
     ctx.saveGState()
     ctx.addPath(pill)
     ctx.clip()
     let bb = pill.boundingBoxOfPath
     let tint: [CGColor] = [
-        NSColor(red: 0.97, green: 0.99, blue: 1.00, alpha: alphaTop).cgColor,
-        NSColor(red: 0.86, green: 0.95, blue: 1.00, alpha: (alphaTop + alphaBot) * 0.50).cgColor,
-        NSColor(red: 0.78, green: 0.91, blue: 1.00, alpha: alphaBot).cgColor,
+        CGColor(colorSpace: cs, components: [0.98, 0.995, 1.00, alphaTop])!,
+        CGColor(colorSpace: cs, components: [0.87, 0.96, 1.00, (alphaTop + alphaBot) * 0.50])!,
+        CGColor(colorSpace: cs, components: [0.76, 0.92, 1.00, alphaBot])!,
     ]
-    if let g = CGGradient(colorsSpace: cs, colors: tint as CFArray, locations: [0.0, 0.52, 1.0]) {
+    if let g = CGGradient(colorsSpace: cs, colors: tint as CFArray, locations: [0.0, 0.50, 1.0]) {
         ctx.drawLinearGradient(g, start: CGPoint(x: bb.midX, y: bb.maxY), end: CGPoint(x: bb.midX, y: bb.minY), options: opts)
     }
     ctx.restoreGState()
 
+    // Fine Liquid Glass specular edge
     ctx.saveGState()
     ctx.addPath(pill)
-    ctx.setLineWidth(max(0.8, width * 0.028))
+    ctx.setLineWidth(max(0.7, width * 0.026))
     ctx.replacePathWithStrokedPath()
     ctx.clip()
-    let edgeColors = [
-        NSColor.white.withAlphaComponent(0.78).cgColor,
-        NSColor.white.withAlphaComponent(0.24).cgColor,
-        NSColor.white.withAlphaComponent(0.46).cgColor,
-    ] as CFArray
-    if let eg = CGGradient(colorsSpace: cs, colors: edgeColors, locations: [0.0, 0.55, 1.0]) {
+    let edgeColors: [CGColor] = [
+        CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.85])!,
+        CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.25])!,
+        CGColor(colorSpace: cs, components: [1.0, 1.0, 1.0, 0.45])!,
+    ]
+    if let eg = CGGradient(colorsSpace: cs, colors: edgeColors as CFArray, locations: [0.0, 0.55, 1.0]) {
         ctx.drawLinearGradient(eg, start: CGPoint(x: bb.midX, y: bb.maxY), end: CGPoint(x: bb.midX, y: bb.minY), options: opts)
     }
     ctx.restoreGState()
 }
 
 func renderIcon(size: Int) -> Data {
-    let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+    let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+    let ctx = CGContext(
+        data: nil,
+        width: size,
+        height: size,
+        bitsPerComponent: 8,
+        bytesPerRow: 0,
+        space: cs,
+        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
     )!
-    NSGraphicsContext.saveGraphicsState()
-    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-    let ctx = NSGraphicsContext.current!.cgContext
-    let cs = CGColorSpaceCreateDeviceRGB()
+    ctx.interpolationQuality = .high
+    ctx.setAllowsAntialiasing(true)
+    ctx.setShouldAntialias(true)
     let opts: CGGradientDrawingOptions = [.drawsBeforeStartLocation, .drawsAfterEndLocation]
 
     let s = CGFloat(size)
@@ -108,59 +115,97 @@ func renderIcon(size: Int) -> Data {
     let cardRect = CGRect(x: pad, y: pad, width: s - pad * 2, height: s - pad * 2)
     let cardPath = appleSquirclePath(in: cardRect)
 
-    // Ambient shadow under macOS squircle
+    // Soft ambient shadow under macOS squircle
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.022), blur: s * 0.055, color: NSColor.black.withAlphaComponent(0.28).cgColor)
+    ctx.setShadow(
+        offset: CGSize(width: 0, height: -s * 0.018),
+        blur: s * 0.045,
+        color: CGColor(colorSpace: cs, components: [0.0, 0.0, 0.0, 0.24])!
+    )
     ctx.addPath(cardPath)
-    ctx.setFillColor(NSColor(red: 0.14, green: 0.45, blue: 0.96, alpha: 1.0).cgColor)
+    ctx.setFillColor(CGColor(colorSpace: cs, components: [0.00, 0.47, 0.93, 1.0])!)
     ctx.fillPath()
     ctx.restoreGState()
 
-    // Liquid Glass sky-to-cobalt blue backdrop
+    // Exact Apple macOS Tahoe App Store Liquid Glass backdrop
     ctx.saveGState()
     ctx.addPath(cardPath)
     ctx.clip()
 
+    // 1. Rich pure azure-to-royal vertical gradient (#008DF2 -> #0077EC -> #1961E5)
     let bgColors: [CGColor] = [
-        NSColor(red: 0.13, green: 0.64, blue: 1.00, alpha: 1.0).cgColor,
-        NSColor(red: 0.14, green: 0.45, blue: 0.97, alpha: 1.0).cgColor,
-        NSColor(red: 0.18, green: 0.34, blue: 0.91, alpha: 1.0).cgColor,
+        CGColor(colorSpace: cs, components: [0.000, 0.553, 0.949, 1.0])!, // #008DF2 top
+        CGColor(colorSpace: cs, components: [0.000, 0.514, 0.933, 1.0])!, // #0083EE upper
+        CGColor(colorSpace: cs, components: [0.000, 0.467, 0.925, 1.0])!, // #0077EC mid
+        CGColor(colorSpace: cs, components: [0.043, 0.416, 0.906, 1.0])!, // #0B6AE7 lower
+        CGColor(colorSpace: cs, components: [0.098, 0.380, 0.898, 1.0])!, // #1961E5 bottom
     ]
-    if let bgGrad = CGGradient(colorsSpace: cs, colors: bgColors as CFArray, locations: [0.0, 0.55, 1.0]) {
+    if let bgGrad = CGGradient(colorsSpace: cs, colors: bgColors as CFArray, locations: [0.0, 0.25, 0.50, 0.75, 1.0]) {
         ctx.drawLinearGradient(bgGrad, start: CGPoint(x: cardRect.midX, y: cardRect.maxY), end: CGPoint(x: cardRect.midX, y: cardRect.minY), options: opts)
     }
 
-    let glowColor = NSColor(red: 0.52, green: 0.92, blue: 1.0, alpha: 0.32).cgColor
-    if let rad = CGGradient(colorsSpace: cs, colors: [glowColor, NSColor.clear.cgColor] as CFArray, locations: [0.0, 1.0]) {
-        ctx.drawRadialGradient(rad, startCenter: CGPoint(x: cardRect.midX, y: cardRect.maxY), startRadius: 0, endCenter: CGPoint(x: cardRect.midX, y: cardRect.maxY), endRadius: cardRect.width * 0.62, options: [])
-    }
-
-    // Subtle Liquid Glass inner rim
+    // 2. Curved glass perimeter shading (slightly deeper blue along left/right curved bevels, zero harsh border)
     ctx.saveGState()
-    ctx.addPath(cardPath)
-    ctx.setLineWidth(max(0.8, cardRect.width * 0.014))
-    ctx.replacePathWithStrokedPath()
-    ctx.clip()
-    let rimColors: [CGColor] = [
-        NSColor(red: 0.68, green: 0.96, blue: 1.0, alpha: 0.78).cgColor,
-        NSColor(red: 0.38, green: 0.72, blue: 1.0, alpha: 0.18).cgColor,
-        NSColor(red: 0.52, green: 0.72, blue: 1.0, alpha: 0.42).cgColor,
-    ]
-    if let rimGrad = CGGradient(colorsSpace: cs, colors: rimColors as CFArray, locations: [0.0, 0.5, 1.0]) {
-        ctx.drawLinearGradient(rimGrad, start: CGPoint(x: cardRect.midX, y: cardRect.maxY), end: CGPoint(x: cardRect.midX, y: cardRect.minY), options: opts)
+    let sideDarkPath = CGMutablePath()
+    sideDarkPath.addRect(cardRect.insetBy(dx: -s * 0.2, dy: -s * 0.2))
+    sideDarkPath.addPath(cardPath)
+    ctx.setShadow(
+        offset: .zero,
+        blur: cardRect.width * 0.018,
+        color: CGColor(colorSpace: cs, components: [0.00, 0.20, 0.66, 0.36])!
+    )
+    ctx.addPath(sideDarkPath)
+    ctx.setFillColor(CGColor(colorSpace: cs, components: [0.00, 0.20, 0.66, 1.0])!)
+    ctx.fillPath(using: .evenOdd)
+    ctx.restoreGState()
+
+    // 3. Delicate Liquid Glass TOP cyan meniscus specular glow (only top curve, zero side seam)
+    ctx.saveGState()
+    let topEdgePath = CGMutablePath()
+    topEdgePath.addRect(cardRect.insetBy(dx: -s * 0.2, dy: -s * 0.2))
+    var topShift = CGAffineTransform(translationX: 0, y: -cardRect.height * 0.007)
+    if let shifted = cardPath.copy(using: &topShift) {
+        topEdgePath.addPath(shifted)
     }
+    ctx.setShadow(
+        offset: CGSize(width: 0, height: -cardRect.height * 0.005),
+        blur: cardRect.width * 0.016,
+        color: CGColor(colorSpace: cs, components: [0.10, 0.86, 1.00, 0.62])!
+    )
+    ctx.addPath(topEdgePath)
+    ctx.setFillColor(CGColor(colorSpace: cs, components: [0.30, 0.96, 1.00, 0.55])!)
+    ctx.fillPath(using: .evenOdd)
+    ctx.restoreGState()
+
+    // 4. Delicate Liquid Glass BOTTOM sky-blue bounce light (only bottom curve, zero side seam)
+    ctx.saveGState()
+    let botEdgePath = CGMutablePath()
+    botEdgePath.addRect(cardRect.insetBy(dx: -s * 0.2, dy: -s * 0.2))
+    var botShift = CGAffineTransform(translationX: 0, y: cardRect.height * 0.006)
+    if let shifted = cardPath.copy(using: &botShift) {
+        botEdgePath.addPath(shifted)
+    }
+    ctx.setShadow(
+        offset: CGSize(width: 0, height: cardRect.height * 0.005),
+        blur: cardRect.width * 0.014,
+        color: CGColor(colorSpace: cs, components: [0.32, 0.64, 1.00, 0.55])!
+    )
+    ctx.addPath(botEdgePath)
+    ctx.setFillColor(CGColor(colorSpace: cs, components: [0.42, 0.72, 1.00, 0.50])!)
+    ctx.fillPath(using: .evenOdd)
     ctx.restoreGState()
 
     // 3 overlapping translucent frosted-glass capsule bars forming "N"
+    // Scaled to ~65% of card height to optically match Apple's App Store "A" on the macOS Dock
     let cx = cardRect.midX, cy = cardRect.midY, cw = cardRect.width
-    let barW = cw * 0.124
-    let dx = cw * 0.215
-    let dyJ = cw * 0.175
+    let barW = cw * 0.104
+    let dx = cw * 0.180
+    let dyJ = cw * 0.160
     let jTL = CGPoint(x: cx - dx, y: cy + dyJ)
     let jBR = CGPoint(x: cx + dx, y: cy - dyJ)
 
     let vPoke = barW * 0.92
-    let dPoke = barW * 0.92
+    let dPoke = barW * 0.95
     let topY = jTL.y + vPoke
     let botY = jBR.y - vPoke
 
@@ -175,12 +220,13 @@ func renderIcon(size: Int) -> Data {
     let diagStart = CGPoint(x: jTL.x - ux * dPoke, y: jTL.y - uy * dPoke)
     let diagEnd   = CGPoint(x: jBR.x + ux * dPoke, y: jBR.y + uy * dPoke)
 
-    drawGlassBar(ctx: ctx, from: leftBot,   to: leftTop,   width: barW, alphaTop: 0.78, alphaBot: 0.64)
-    drawGlassBar(ctx: ctx, from: rightBot,  to: rightTop,  width: barW, alphaTop: 0.78, alphaBot: 0.64)
-    drawGlassBar(ctx: ctx, from: diagStart, to: diagEnd,   width: barW, alphaTop: 0.82, alphaBot: 0.68)
+    drawGlassBar(ctx: ctx, from: leftBot,   to: leftTop,   width: barW, alphaTop: 0.84, alphaBot: 0.70)
+    drawGlassBar(ctx: ctx, from: rightBot,  to: rightTop,  width: barW, alphaTop: 0.84, alphaBot: 0.70)
+    drawGlassBar(ctx: ctx, from: diagStart, to: diagEnd,   width: barW, alphaTop: 0.88, alphaBot: 0.75)
 
     ctx.restoreGState()
-    NSGraphicsContext.restoreGraphicsState()
+    let cgImg = ctx.makeImage()!
+    let rep = NSBitmapImageRep(cgImage: cgImg)
     return rep.representation(using: .png, properties: [:])!
 }
 

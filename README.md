@@ -1,4 +1,6 @@
-<h1><img src="docs/icon.png" width="32" align="absmiddle" alt="nai" /> nai</h1>
+<img src="docs/icon.png" width="72" alt="nai" />
+
+# nai
 
 Minimal MCP sandbox & virtual Linux desktop for AI agents (macOS & Linux, plus an optional 1 MB macOS menu bar app).
 
