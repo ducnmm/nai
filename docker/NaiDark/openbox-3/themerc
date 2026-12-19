@@ -1,0 +1,96 @@
+# NaiDark — ultra-minimal flat dark Openbox theme (zero retro gradients)
+border.width: 1
+padding.width: 8
+padding.height: 5
+window.handle.width: 0
+window.client.padding.width: 0
+window.client.padding.height: 0
+menu.overlap.x: -2
+menu.overlap.y: 0
+
+# Borders
+window.active.border.color: #2f3545
+window.inactive.border.color: #1f232e
+window.active.client.color: #161820
+window.inactive.client.color: #161820
+
+# Active titlebar
+window.active.title.bg: flat solid
+window.active.title.bg.color: #1b1e28
+window.active.title.separator.color: #262b38
+window.active.label.bg: parentrelative
+window.active.label.text.color: #e6eaf2
+window.active.label.text.font: shadow=n
+
+# Inactive titlebar
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #13151c
+window.inactive.title.separator.color: #1e222d
+window.inactive.label.bg: parentrelative
+window.inactive.label.text.color: #6b7280
+window.inactive.label.text.font: shadow=n
+
+# Active buttons (flat modern minimal)
+window.active.button.unpressed.bg: parentrelative
+window.active.button.unpressed.image.color: #9ca3af
+window.active.button.hover.bg: flat solid
+window.active.button.hover.bg.color: #2b3142
+window.active.button.hover.image.color: #ffffff
+window.active.button.pressed.bg: flat solid
+window.active.button.pressed.bg.color: #3b82f6
+window.active.button.pressed.image.color: #ffffff
+window.active.button.disabled.bg: parentrelative
+window.active.button.disabled.image.color: #374151
+window.active.button.toggled.unpressed.bg: parentrelative
+window.active.button.toggled.unpressed.image.color: #9ca3af
+window.active.button.toggled.hover.bg: flat solid
+window.active.button.toggled.hover.bg.color: #2b3142
+window.active.button.toggled.hover.image.color: #ffffff
+
+# Close button accent on hover
+window.active.button.close.hover.bg: flat solid
+window.active.button.close.hover.bg.color: #ef4444
+window.active.button.close.hover.image.color: #ffffff
+
+# Inactive buttons
+window.inactive.button.unpressed.bg: parentrelative
+window.inactive.button.unpressed.image.color: #4b5563
+window.inactive.button.hover.bg: flat solid
+window.inactive.button.hover.bg.color: #232734
+window.inactive.button.hover.image.color: #d1d5db
+window.inactive.button.pressed.bg: flat solid
+window.inactive.button.pressed.bg.color: #2f3545
+window.inactive.button.pressed.image.color: #ffffff
+window.inactive.button.disabled.bg: parentrelative
+window.inactive.button.disabled.image.color: #2a2f3a
+
+# Right-click Desktop Menu
+menu.border.width: 1
+menu.border.color: #2f3545
+menu.title.bg: flat solid
+menu.title.bg.color: #161820
+menu.title.text.color: #94a3b8
+menu.title.text.justify: Left
+menu.items.bg: flat solid
+menu.items.bg.color: #1b1e28
+menu.items.text.color: #e2e8f0
+menu.items.disabled.text.color: #475569
+menu.items.active.bg: flat solid
+menu.items.active.bg.color: #3b82f6
+menu.items.active.text.color: #ffffff
+menu.separator.color: #2a2f3e
+menu.separator.width: 1
+menu.separator.padding.width: 6
+menu.separator.padding.height: 4
+
+# OSD (Alt-Tab)
+osd.border.width: 1
+osd.border.color: #2f3545
+osd.bg: flat solid
+osd.bg.color: #161820
+osd.label.bg: parentrelative
+osd.label.text.color: #e2e8f0
+osd.hilight.bg: flat solid
+osd.hilight.bg.color: #3b82f6
+osd.unhilight.bg: flat solid
+osd.unhilight.bg.color: #232734

@@ -1,0 +1,11 @@
+{
+  "name": "box-info",
+  "type": "tool",
+  "description": "Inspect live box health, open tabs, and installed Chrome extensions inside the current nai box.",
+  "command": "python3",
+  "args": ["run.py"],
+  "input_schema": {
+    "type": "object",
+    "properties": {}
+  }
+}

@@ -1,0 +1,61 @@
+# Sleek modern dark dock/taskbar for nai
+rounded = 0
+border_width = 0
+background_color = #0f1117 100
+border_color = #1e222e 100
+
+# Active window pill
+rounded = 6
+border_width = 1
+background_color = #1e2433 100
+border_color = #3b82f6 65
+
+# Inactive window pill
+rounded = 6
+border_width = 0
+background_color = #161922 100
+
+# Panel
+panel_items = LTC
+panel_size = 100% 36
+panel_margin = 0 0
+panel_padding = 8 4 8
+panel_background_id = 1
+panel_position = bottom center horizontal
+panel_layer = top
+panel_monitor = all
+autohide = 0
+
+# Quick Launchers
+launcher_padding = 4 2 10
+launcher_background_id = 0
+launcher_icon_size = 20
+launcher_item_app = /usr/share/applications/chromium.desktop
+launcher_item_app = /usr/share/applications/xfce4-terminal.desktop
+launcher_item_app = /usr/share/applications/pcmanfm.desktop
+
+# Taskbar
+taskbar_mode = single_desktop
+taskbar_padding = 6 2 6
+taskbar_background_id = 0
+taskbar_active_background_id = 0
+task_text = 1
+task_icon = 1
+task_centered = 0
+task_maximum_size = 200 28
+task_padding = 8 2 6
+task_font = DejaVu Sans 9
+task_font_color = #94a3b8 100
+task_active_font_color = #f8fafc 100
+task_background_id = 3
+task_active_background_id = 2
+mouse_left = toggle_iconify
+mouse_middle = close
+mouse_right = none
+
+# Clock
+time1_format = %H:%M
+time1_font = JetBrains Mono Bold 9
+clock_font_color = #94a3b8 100
+clock_padding = 8 0
+clock_background_id = 0

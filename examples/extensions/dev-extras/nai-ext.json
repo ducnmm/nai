@@ -1,0 +1,6 @@
+{
+  "name": "dev-extras",
+  "type": "recipe",
+  "description": "Install extra CLI helpers (htop, tree, fd-find) inside a running nai box",
+  "script": "install.sh"
+}

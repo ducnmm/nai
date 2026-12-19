@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>nai — live screen</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #0d0f12;
+      --bar: #161920;
+      --border: #262b36;
+      --text: #e6e9ef;
+      --muted: #8b93a6;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --blue: #3b82f6;
+    }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; overflow: hidden; }
+    .app { display: flex; flex-direction: column; height: 100vh; }
+
+    /* Top control bar */
+    .bar {
+      height: 44px; min-height: 44px; background: var(--bar); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 12px;
+      user-select: none;
+    }
+    .left, .center, .right { display: flex; align-items: center; gap: 8px; }
+    .brand { font-weight: 700; letter-spacing: 0.3px; color: #fff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .box-name { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: #1e232d; padding: 2px 7px; border-radius: 5px; }
+    .conn { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+    .dot.ok { background: var(--green); }
+    .dot.warn { background: var(--amber); animation: pulse 1.2s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; border: 1px solid transparent;
+    }
+    .pill.agent { background: rgba(34,197,94,.12); color: #86efac; border-color: rgba(34,197,94,.3); }
+    .pill.human { background: rgba(245,158,11,.15); color: #fcd34d; border-color: rgba(245,158,11,.4); }
+
+    button {
+      background: #232834; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 10px; font-size: 12px; font-weight: 500; cursor: pointer; transition: background .12s;
+    }
+    button:hover { background: #2d3444; }
+    button.primary { background: var(--amber); color: #111; border-color: transparent; font-weight: 600; }
+    button.primary:hover { background: #fbbf24; }
+    button.success { background: var(--green); color: #052e16; border-color: transparent; font-weight: 600; }
+    button.success:hover { background: #4ade80; }
+
+    .note-input {
+      background: #0f1218; color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+      padding: 5px 8px; font-size: 12px; width: 220px; outline: none;
+    }
+    .note-input:focus { border-color: var(--amber); }
+
+    /* Ask-human alert banner */
+    .banner {
+      display: none; background: rgba(245,158,11,.14); border-bottom: 1px solid rgba(245,158,11,.4);
+      padding: 8px 14px; color: #fde68a; font-size: 13px; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .banner.show { display: flex; }
+    .banner-msg { font-weight: 500; }
+
+    /* VNC viewport */
+    .stage { position: relative; flex: 1; background: #000; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    #screen { width: 100%; height: 100%; }
+    .hint {
+      position: absolute; bottom: 12px; right: 12px; background: rgba(13,15,18,.82);
+      border: 1px solid var(--border); color: var(--muted); padding: 5px 10px; border-radius: 6px;
+      font-size: 11px; pointer-events: none; transition: opacity .2s;
+    }
+    .hint.hidden { opacity: 0; }
+    body.embed .bar, body.embed .banner, body.embed .hint { display: none !important; }
+    body.embed .stage, body.embed #screen { width: 100vw; height: 100vh; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="bar">
+      <div class="left">
+        <span class="brand">nai</span>
+        <span class="box-name" id="boxName">...</span>
+        <span class="conn"><span class="dot" id="connDot"></span><span id="connText">Connecting</span></span>
+      </div>
+      <div class="center">
+        <span class="pill agent" id="modePill">🤖 Agent</span>
+        <button class="primary" id="takeOverBtn">✋ Take Over</button>
+        <input class="note-input" id="noteInput" type="text" placeholder="Note for agent (optional)..." style="display:none" />
+        <button class="success" id="handBackBtn" style="display:none">✅ Hand Back</button>
+      </div>
+      <div class="right">
+        <button id="termBtn" title="Open Terminal inside box">&gt;_ Term</button>
+        <button id="pasteBtn" title="Send text to box clipboard">📋 Paste</button>
+        <button id="scaleBtn" title="Toggle Fit / 1:1">⛶ Fit</button>
+        <button id="restartBtn" title="Restart Chromium">🔄 Browser</button>
+      </div>
+    </div>
+
+    <div class="banner" id="banner">
+      <div class="banner-msg" id="bannerMsg"></div>
+      <span style="font-size:11px;color:#fcd34d;opacity:.85">Click on screen to interact, then press <b>✅ Hand Back</b></span>
+    </div>
+
+    <div class="stage">
+      <div id="screen"></div>
+      <div class="hint" id="viewHint">Watching live — click <b>✋ Take Over</b> to control mouse &amp; keyboard</div>
+    </div>
+  </div>
+
+  <script type="module">
+    import RFB from './novnc/core/rfb.js';
+
+    const el = (id) => document.getElementById(id);
+    const isEmbed = new URLSearchParams(location.search).get('embed') === '1';
+    if (isEmbed) document.body.classList.add('embed');
+    let rfb = null;
+    let state = { box: 'box', mode: 'agent', message: '' };
+    let scaleViewport = true;
+    let lastAskMsg = '';
+
+    function chime() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(660, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
+        gain.gain.setValueAtTime(0.08, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + 0.25);
+      } catch {}
+    }
+
+    function applyState(s) {
+      const prevMode = state.mode;
+      state = s;
+      el('boxName').textContent = s.box || 'box';
+      const isHuman = s.mode === 'human';
+
+      el('modePill').className = 'pill ' + (isHuman ? 'human' : 'agent');
+      el('modePill').textContent = isHuman ? '✋ Human Control' : '🤖 Agent';
+      el('takeOverBtn').style.display = isHuman ? 'none' : '';
+      el('handBackBtn').style.display = isHuman ? '' : 'none';
+      el('noteInput').style.display = isHuman ? '' : 'none';
+      el('viewHint').classList.toggle('hidden', isHuman);
+
+      if (isHuman && s.message) {
+        el('bannerMsg').textContent = '🤖 Agent needs help: ' + s.message;
+        el('banner').classList.add('show');
+        document.title = '✋ Action Needed — nai (' + s.box + ')';
+        if (s.message !== lastAskMsg || prevMode !== 'human') {
+          lastAskMsg = s.message;
+          chime();
+        }
+      } else {
+        el('banner').classList.remove('show');
+        document.title = (isHuman ? '✋ ' : '') + 'nai — ' + (s.box || 'box');
+        if (!isHuman) lastAskMsg = '';
+      }
+
+      if (rfb) {
+        rfb.viewOnly = !isHuman;
+        if (isHuman) rfb.focus();
+      }
+    }
+
+    // Expose tiny bridge for native macOS Nai.app window toolbar
+    window.__naiSetScale = (fit) => {
+      scaleViewport = !!fit;
+      if (rfb) rfb.scaleViewport = scaleViewport;
+    };
+    window.__naiPaste = (text) => {
+      if (rfb && text) rfb.clipboardPasteFrom(text);
+    };
+    window.__naiFocus = () => {
+      if (rfb) rfb.focus();
+    };
+
+    async function setMode(mode, note = '') {
+      await fetch('/api/mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode, note }),
+      });
+      if (mode === 'agent') el('noteInput').value = '';
+    }
+
+    el('takeOverBtn').onclick = () => setMode('human');
+    el('handBackBtn').onclick = () => setMode('agent', el('noteInput').value.trim());
+    el('noteInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') setMode('agent', el('noteInput').value.trim());
+    });
+
+    el('scaleBtn').onclick = () => {
+      scaleViewport = !scaleViewport;
+      if (rfb) rfb.scaleViewport = scaleViewport;
+      el('scaleBtn').textContent = scaleViewport ? '⛶ Fit' : '⛶ 1:1';
+    };
+
+    el('pasteBtn').onclick = async () => {
+      let text = '';
+      try { text = await navigator.clipboard.readText(); } catch {}
+      if (!text) text = prompt('Paste text to send to box clipboard:') || '';
+      if (!text) return;
+      await fetch('/api/clipboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      if (rfb) rfb.clipboardPasteFrom(text);
+    };
+
+    el('termBtn').onclick = async () => {
+      await fetch('/api/launch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ app: 'terminal' }),
+      });
+    };
+
+    el('restartBtn').onclick = async () => {
+      if (!confirm('Restart Chromium inside this box?')) return;
+      await fetch('/api/restart-browser', { method: 'POST' });
+    };
+
+    function connectVNC() {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = `${proto}//${location.host}/vnc`;
+      if (rfb) { try { rfb.disconnect(); } catch {} }
+      rfb = new RFB(el('screen'), url, { shared: true });
+      rfb.scaleViewport = scaleViewport;
+      rfb.resizeSession = false;
+      rfb.viewOnly = state.mode !== 'human';
+      rfb.qualityLevel = 7;
+      rfb.compressionLevel = 2;
+
+      rfb.addEventListener('connect', () => {
+        el('connDot').className = 'dot ok';
+        el('connText').textContent = 'Live';
+        rfb.viewOnly = state.mode !== 'human';
+      });
+      rfb.addEventListener('disconnect', () => {
+        el('connDot').className = 'dot warn';
+        el('connText').textContent = 'Reconnecting...';
+        setTimeout(connectVNC, 1200);
+      });
+    }
+
+    function connectEvents() {
+      const es = new EventSource('/api/events');
+      es.onmessage = (ev) => {
+        try { applyState(JSON.parse(ev.data)); } catch {}
+      };
+      es.onerror = () => {
+        es.close();
+        setTimeout(connectEvents, 1500);
+      };
+    }
+
+    fetch('/api/state').then(r => r.json()).then(applyState).catch(() => {});
+    connectEvents();
+    connectVNC();
+  </script>
+</body>
+</html>

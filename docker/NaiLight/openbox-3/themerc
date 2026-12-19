@@ -1,0 +1,94 @@
+# NaiLight — clean macOS-inspired flat light Openbox theme
+border.width: 1
+padding.width: 8
+padding.height: 5
+window.handle.width: 0
+window.client.padding.width: 0
+window.client.padding.height: 0
+menu.overlap.x: -2
+menu.overlap.y: 0
+
+# Borders
+window.active.border.color: #cbd5e1
+window.inactive.border.color: #e2e8f0
+window.active.client.color: #ffffff
+window.inactive.client.color: #f8fafc
+
+# Active titlebar
+window.active.title.bg: flat solid
+window.active.title.bg.color: #f1f5f9
+window.active.title.separator.color: #e2e8f0
+window.active.label.bg: parentrelative
+window.active.label.text.color: #0f172a
+window.active.label.text.font: shadow=n
+
+# Inactive titlebar
+window.inactive.title.bg: flat solid
+window.inactive.title.bg.color: #f8fafc
+window.inactive.title.separator.color: #e2e8f0
+window.inactive.label.bg: parentrelative
+window.inactive.label.text.color: #94a3b8
+window.inactive.label.text.font: shadow=n
+
+# Active buttons
+window.active.button.unpressed.bg: parentrelative
+window.active.button.unpressed.image.color: #64748b
+window.active.button.hover.bg: flat solid
+window.active.button.hover.bg.color: #e2e8f0
+window.active.button.hover.image.color: #0f172a
+window.active.button.pressed.bg: flat solid
+window.active.button.pressed.bg.color: #3b82f6
+window.active.button.pressed.image.color: #ffffff
+window.active.button.disabled.bg: parentrelative
+window.active.button.disabled.image.color: #cbd5e1
+window.active.button.toggled.unpressed.bg: parentrelative
+window.active.button.toggled.unpressed.image.color: #64748b
+window.active.button.toggled.hover.bg: flat solid
+window.active.button.toggled.hover.bg.color: #e2e8f0
+window.active.button.toggled.hover.image.color: #0f172a
+window.active.button.close.hover.bg: flat solid
+window.active.button.close.hover.bg.color: #ef4444
+window.active.button.close.hover.image.color: #ffffff
+
+# Inactive buttons
+window.inactive.button.unpressed.bg: parentrelative
+window.inactive.button.unpressed.image.color: #cbd5e1
+window.inactive.button.hover.bg: flat solid
+window.inactive.button.hover.bg.color: #e2e8f0
+window.inactive.button.hover.image.color: #475569
+window.inactive.button.pressed.bg: flat solid
+window.inactive.button.pressed.bg.color: #cbd5e1
+window.inactive.button.pressed.image.color: #0f172a
+window.inactive.button.disabled.bg: parentrelative
+window.inactive.button.disabled.image.color: #e2e8f0
+
+# Menu
+menu.border.width: 1
+menu.border.color: #cbd5e1
+menu.title.bg: flat solid
+menu.title.bg.color: #f8fafc
+menu.title.text.color: #64748b
+menu.title.text.justify: Left
+menu.items.bg: flat solid
+menu.items.bg.color: #ffffff
+menu.items.text.color: #0f172a
+menu.items.disabled.text.color: #94a3b8
+menu.items.active.bg: flat solid
+menu.items.active.bg.color: #3b82f6
+menu.items.active.text.color: #ffffff
+menu.separator.color: #e2e8f0
+menu.separator.width: 1
+menu.separator.padding.width: 6
+menu.separator.padding.height: 4
+
+# OSD
+osd.border.width: 1
+osd.border.color: #cbd5e1
+osd.bg: flat solid
+osd.bg.color: #ffffff
+osd.label.bg: parentrelative
+osd.label.text.color: #0f172a
+osd.hilight.bg: flat solid
+osd.hilight.bg.color: #3b82f6
+osd.unhilight.bg: flat solid
+osd.unhilight.bg.color: #f1f5f9
