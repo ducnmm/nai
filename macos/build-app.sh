@@ -77,7 +77,7 @@ func drawGlassBar(ctx: CGContext, from p1: CGPoint, to p2: CGPoint, width: CGFlo
 
     ctx.saveGState()
     ctx.addPath(pill)
-    ctx.setLineWidth(max(0.6, width * 0.032))
+    ctx.setLineWidth(max(0.8, width * 0.028))
     ctx.replacePathWithStrokedPath()
     ctx.clip()
     let edgeColors = [
@@ -153,14 +153,14 @@ func renderIcon(size: Int) -> Data {
 
     // 3 overlapping translucent frosted-glass capsule bars forming "N"
     let cx = cardRect.midX, cy = cardRect.midY, cw = cardRect.width
-    let barW = cw * 0.088
-    let dx = cw * 0.195
-    let dyJ = cw * 0.195
+    let barW = cw * 0.124
+    let dx = cw * 0.215
+    let dyJ = cw * 0.175
     let jTL = CGPoint(x: cx - dx, y: cy + dyJ)
     let jBR = CGPoint(x: cx + dx, y: cy - dyJ)
 
-    let vPoke = barW * 1.05
-    let dPoke = barW * 1.05
+    let vPoke = barW * 0.92
+    let dPoke = barW * 0.92
     let topY = jTL.y + vPoke
     let botY = jBR.y - vPoke
 
