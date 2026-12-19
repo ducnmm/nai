@@ -30,8 +30,66 @@ mkdir -p "$ICONSET"
 
 swift - "$ICONSET" <<'SWIFT'
 import AppKit
+import CoreGraphics
+import SwiftUI
 
 let outDir = CommandLine.arguments[1]
+
+func appleSquirclePath(in rect: CGRect) -> CGPath {
+    return RoundedRectangle(cornerRadius: rect.width * 0.2237, style: .continuous).path(in: rect).cgPath
+}
+
+func makeBarPath(from p1: CGPoint, to p2: CGPoint, width: CGFloat) -> CGPath {
+    let dx = p2.x - p1.x, dy = p2.y - p1.y
+    let length = hypot(dx, dy)
+    let angle = atan2(dy, dx)
+    let r = width / 2.0
+    var t = CGAffineTransform(translationX: p1.x, y: p1.y).rotated(by: angle)
+    return CGPath(roundedRect: CGRect(x: -r, y: -r, width: length + width, height: width), cornerWidth: r, cornerHeight: r, transform: &t)
+}
+
+func drawGlassBar(ctx: CGContext, from p1: CGPoint, to p2: CGPoint, width: CGFloat, alphaTop: CGFloat, alphaBot: CGFloat) {
+    let pill = makeBarPath(from: p1, to: p2, width: width)
+    let cs = CGColorSpaceCreateDeviceRGB()
+    let opts: CGGradientDrawingOptions = [.drawsBeforeStartLocation, .drawsAfterEndLocation]
+
+    ctx.saveGState()
+    let shadowColor = NSColor(red: 0.03, green: 0.14, blue: 0.48, alpha: 0.34).cgColor
+    ctx.setShadow(offset: CGSize(width: 0, height: -width * 0.16), blur: width * 0.38, color: shadowColor)
+    ctx.addPath(pill)
+    ctx.setFillColor(NSColor(red: 0.90, green: 0.96, blue: 1.0, alpha: 0.22).cgColor)
+    ctx.fillPath()
+    ctx.restoreGState()
+
+    ctx.saveGState()
+    ctx.addPath(pill)
+    ctx.clip()
+    let bb = pill.boundingBoxOfPath
+    let tint: [CGColor] = [
+        NSColor(red: 0.97, green: 0.99, blue: 1.00, alpha: alphaTop).cgColor,
+        NSColor(red: 0.86, green: 0.95, blue: 1.00, alpha: (alphaTop + alphaBot) * 0.50).cgColor,
+        NSColor(red: 0.78, green: 0.91, blue: 1.00, alpha: alphaBot).cgColor,
+    ]
+    if let g = CGGradient(colorsSpace: cs, colors: tint as CFArray, locations: [0.0, 0.52, 1.0]) {
+        ctx.drawLinearGradient(g, start: CGPoint(x: bb.midX, y: bb.maxY), end: CGPoint(x: bb.midX, y: bb.minY), options: opts)
+    }
+    ctx.restoreGState()
+
+    ctx.saveGState()
+    ctx.addPath(pill)
+    ctx.setLineWidth(max(0.6, width * 0.032))
+    ctx.replacePathWithStrokedPath()
+    ctx.clip()
+    let edgeColors = [
+        NSColor.white.withAlphaComponent(0.78).cgColor,
+        NSColor.white.withAlphaComponent(0.24).cgColor,
+        NSColor.white.withAlphaComponent(0.46).cgColor,
+    ] as CFArray
+    if let eg = CGGradient(colorsSpace: cs, colors: edgeColors, locations: [0.0, 0.55, 1.0]) {
+        ctx.drawLinearGradient(eg, start: CGPoint(x: bb.midX, y: bb.maxY), end: CGPoint(x: bb.midX, y: bb.minY), options: opts)
+    }
+    ctx.restoreGState()
+}
 
 func renderIcon(size: Int) -> Data {
     let rep = NSBitmapImageRep(
@@ -41,41 +99,87 @@ func renderIcon(size: Int) -> Data {
     )!
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    let ctx = NSGraphicsContext.current!.cgContext
+    let cs = CGColorSpaceCreateDeviceRGB()
+    let opts: CGGradientDrawingOptions = [.drawsBeforeStartLocation, .drawsAfterEndLocation]
 
     let s = CGFloat(size)
-    let rect = NSRect(x: 0, y: 0, width: s, height: s)
-    let pad = s * 0.08
-    let card = rect.insetBy(dx: pad, dy: pad)
-    let radius = s * 0.22
+    let pad = s * 0.095
+    let cardRect = CGRect(x: pad, y: pad, width: s - pad * 2, height: s - pad * 2)
+    let cardPath = appleSquirclePath(in: cardRect)
 
-    // Dark sleek rounded icon background
-    let path = NSBezierPath(roundedRect: card, xRadius: radius, yRadius: radius)
-    let grad = NSGradient(colors: [
-        NSColor(red: 0.14, green: 0.17, blue: 0.24, alpha: 1),
-        NSColor(red: 0.07, green: 0.09, blue: 0.13, alpha: 1),
-    ])!
-    grad.draw(in: path, angle: -90)
+    // Ambient shadow under macOS squircle
+    ctx.saveGState()
+    ctx.setShadow(offset: CGSize(width: 0, height: -s * 0.022), blur: s * 0.055, color: NSColor.black.withAlphaComponent(0.28).cgColor)
+    ctx.addPath(cardPath)
+    ctx.setFillColor(NSColor(red: 0.14, green: 0.45, blue: 0.96, alpha: 1.0).cgColor)
+    ctx.fillPath()
+    ctx.restoreGState()
 
-    NSColor.white.withAlphaComponent(0.14).setStroke()
-    path.lineWidth = max(1, s * 0.018)
-    path.stroke()
+    // Liquid Glass sky-to-cobalt blue backdrop
+    ctx.saveGState()
+    ctx.addPath(cardPath)
+    ctx.clip()
 
-    // Crisp minimalist "nai" monospace label + live green dot
-    let font = NSFont.monospacedSystemFont(ofSize: s * 0.30, weight: .bold)
-    let attrs: [NSAttributedString.Key: Any] = [
-        .font: font,
-        .foregroundColor: NSColor.white,
+    let bgColors: [CGColor] = [
+        NSColor(red: 0.13, green: 0.64, blue: 1.00, alpha: 1.0).cgColor,
+        NSColor(red: 0.14, green: 0.45, blue: 0.97, alpha: 1.0).cgColor,
+        NSColor(red: 0.18, green: 0.34, blue: 0.91, alpha: 1.0).cgColor,
     ]
-    let str = NSAttributedString(string: "nai", attributes: attrs)
-    let ts = str.size()
-    str.draw(at: NSPoint(x: (s - ts.width) / 2, y: (s - ts.height) / 2 - s * 0.02))
+    if let bgGrad = CGGradient(colorsSpace: cs, colors: bgColors as CFArray, locations: [0.0, 0.55, 1.0]) {
+        ctx.drawLinearGradient(bgGrad, start: CGPoint(x: cardRect.midX, y: cardRect.maxY), end: CGPoint(x: cardRect.midX, y: cardRect.minY), options: opts)
+    }
 
-    // Tiny green status indicator dot top-right
-    let dotR = s * 0.055
-    let dotRect = NSRect(x: card.maxX - s * 0.18, y: card.maxY - s * 0.18, width: dotR * 2, height: dotR * 2)
-    NSColor(red: 0.18, green: 0.85, blue: 0.45, alpha: 1).setFill()
-    NSBezierPath(ovalIn: dotRect).fill()
+    let glowColor = NSColor(red: 0.52, green: 0.92, blue: 1.0, alpha: 0.32).cgColor
+    if let rad = CGGradient(colorsSpace: cs, colors: [glowColor, NSColor.clear.cgColor] as CFArray, locations: [0.0, 1.0]) {
+        ctx.drawRadialGradient(rad, startCenter: CGPoint(x: cardRect.midX, y: cardRect.maxY), startRadius: 0, endCenter: CGPoint(x: cardRect.midX, y: cardRect.maxY), endRadius: cardRect.width * 0.62, options: [])
+    }
 
+    // Subtle Liquid Glass inner rim
+    ctx.saveGState()
+    ctx.addPath(cardPath)
+    ctx.setLineWidth(max(0.8, cardRect.width * 0.014))
+    ctx.replacePathWithStrokedPath()
+    ctx.clip()
+    let rimColors: [CGColor] = [
+        NSColor(red: 0.68, green: 0.96, blue: 1.0, alpha: 0.78).cgColor,
+        NSColor(red: 0.38, green: 0.72, blue: 1.0, alpha: 0.18).cgColor,
+        NSColor(red: 0.52, green: 0.72, blue: 1.0, alpha: 0.42).cgColor,
+    ]
+    if let rimGrad = CGGradient(colorsSpace: cs, colors: rimColors as CFArray, locations: [0.0, 0.5, 1.0]) {
+        ctx.drawLinearGradient(rimGrad, start: CGPoint(x: cardRect.midX, y: cardRect.maxY), end: CGPoint(x: cardRect.midX, y: cardRect.minY), options: opts)
+    }
+    ctx.restoreGState()
+
+    // 3 overlapping translucent frosted-glass capsule bars forming "N"
+    let cx = cardRect.midX, cy = cardRect.midY, cw = cardRect.width
+    let barW = cw * 0.088
+    let dx = cw * 0.195
+    let dyJ = cw * 0.195
+    let jTL = CGPoint(x: cx - dx, y: cy + dyJ)
+    let jBR = CGPoint(x: cx + dx, y: cy - dyJ)
+
+    let vPoke = barW * 1.05
+    let dPoke = barW * 1.05
+    let topY = jTL.y + vPoke
+    let botY = jBR.y - vPoke
+
+    let leftBot  = CGPoint(x: cx - dx, y: botY)
+    let leftTop  = CGPoint(x: cx - dx, y: topY)
+    let rightBot = CGPoint(x: cx + dx, y: botY)
+    let rightTop = CGPoint(x: cx + dx, y: topY)
+
+    let dlen = hypot(jBR.x - jTL.x, jBR.y - jTL.y)
+    let ux = (jBR.x - jTL.x) / dlen
+    let uy = (jBR.y - jTL.y) / dlen
+    let diagStart = CGPoint(x: jTL.x - ux * dPoke, y: jTL.y - uy * dPoke)
+    let diagEnd   = CGPoint(x: jBR.x + ux * dPoke, y: jBR.y + uy * dPoke)
+
+    drawGlassBar(ctx: ctx, from: leftBot,   to: leftTop,   width: barW, alphaTop: 0.78, alphaBot: 0.64)
+    drawGlassBar(ctx: ctx, from: rightBot,  to: rightTop,  width: barW, alphaTop: 0.78, alphaBot: 0.64)
+    drawGlassBar(ctx: ctx, from: diagStart, to: diagEnd,   width: barW, alphaTop: 0.82, alphaBot: 0.68)
+
+    ctx.restoreGState()
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
