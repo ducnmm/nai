@@ -15,6 +15,7 @@ import (
 	"nai/internal/boxclient"
 	"nai/internal/docker"
 	"nai/internal/ext"
+	"nai/internal/secrets"
 )
 
 func waitHealthy(meta *docker.BoxMeta) error {
@@ -90,7 +91,8 @@ func cmdUp(args []string) error {
 		}
 	}
 
-	if *recreate {
+	// Inherit saved metadata when recreating OR starting a freshly cloned box
+	if *recreate || docker.ContainerStatus(name) == "none" {
 		if prev, err := docker.LoadMeta(name); err == nil {
 			if len(mirrors) == 0 {
 				mirrors = prev.MirrorPorts
@@ -165,6 +167,36 @@ func cmdStop(args []string) error {
 		}
 	}
 	fmt.Printf("✔ Stopped box %q (0 RAM; full OS state, /home/nai & wallet preserved — resume anytime with `nai up %s`)\n", name, name)
+	return nil
+}
+
+func cmdClone(args []string) error {
+	var pos []string
+	startNow := false
+	for _, a := range args {
+		if a == "--start" || a == "--up" {
+			startNow = true
+		} else if !strings.HasPrefix(a, "-") {
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) < 2 {
+		return fmt.Errorf("usage: nai clone <src-box> <dst-box> [--start]")
+	}
+	src, dst := pos[0], pos[1]
+	start := time.Now()
+	meta, err := docker.Clone(src, dst)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("✔ Cloned %q -> %q in %dms (ports UI:%d CDP:%d)\n", src, dst, time.Since(start).Milliseconds(), meta.UIPort, meta.CDPPort)
+	if keys, err := secrets.ListKeys(src); err == nil && len(keys) > 0 {
+		fmt.Printf("  Note: %d Keychain secret(s) on %q were NOT copied. Configure for %q via `nai secret set %s <key>` if needed.\n", len(keys), src, dst, dst)
+	}
+	if startNow {
+		return cmdUp([]string{dst})
+	}
+	fmt.Printf("  Start anytime with: nai up %s\n", dst)
 	return nil
 }
 

@@ -195,6 +195,11 @@ final class NaiAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         sub.addItem(.separator())
 
+        let cloneItem = NSMenuItem(title: "Clone Box…", action: #selector(handleCloneBox(_:)), keyEquivalent: "")
+        cloneItem.target = self
+        cloneItem.representedObject = box.name
+        sub.addItem(cloneItem)
+
         let saveSnap = NSMenuItem(title: "Save Snapshot…", action: #selector(handleSaveSnapshot(_:)), keyEquivalent: "")
         saveSnap.target = self
         saveSnap.representedObject = box.name
@@ -420,6 +425,29 @@ final class NaiAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     height: manager.settings.defaultHeight
                 ) {
                     windowManager.open(box: created, manager: manager)
+                }
+            }
+        }
+    }
+
+    @objc private func handleCloneBox(_ sender: NSMenuItem) {
+        guard let src = sender.representedObject as? String else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Clone \"\(src)\""
+        alert.informativeText = "Instant copy-on-write clone of /home/nai & browser profile (secrets are not copied):"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = "\(src)-2"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Clone & Start")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        if alert.runModal() == .alertFirstButtonReturn {
+            let dst = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !dst.isEmpty else { return }
+            Task { @MainActor in
+                if let cloned = await manager.cloneBox(src: src, dst: dst) {
+                    windowManager.open(box: cloned, manager: manager)
                 }
             }
         }

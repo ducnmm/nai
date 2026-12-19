@@ -51,8 +51,9 @@ make app && open ~/Applications/Nai.app
 ## Secrets, Skills, Snapshots & Extensions
 
 ```bash
-# Freeze at 0 RAM / resume in ~0.4s / snapshot full box state
+# Freeze at 0 RAM / resume in ~0.4s / instant copy-on-write clone / snapshot
 nai stop mybox && nai up mybox
+nai clone mybox worker-2 --start
 nai snapshot save mybox clean && nai snapshot restore mybox clean
 
 # Blind secret (origin-locked, password inputs only)
@@ -62,8 +63,10 @@ nai secret set mybox slush_pw --origin chrome-extension://opcgpfmipidbgpenhmajoa
 nai skill add ./examples/skills/slush-wallet
 nai skill add ./examples/skills/suipay-agentpayments
 
-# pi-style extensions (chrome | recipe | tool -> auto-loaded as ext_<name>)
-nai ext add ./examples/extensions/box-info
+# Extensions: import code-only from host Chrome/Brave/Arc (zero cookies) or add pi-style plugins
+nai ext import-chrome                                       # list host browser extensions
+nai ext import-chrome slush --name slush                    # copy extension code only
+nai ext add ./examples/extensions/box-info                  # custom MCP tool ext_box_info
 nai ext add ./examples/extensions/dev-extras && nai ext apply mybox dev-extras
 ```
 

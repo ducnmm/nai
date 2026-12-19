@@ -214,6 +214,22 @@ final class BoxManager: ObservableObject {
         }
     }
 
+    func cloneBox(src: String, dst: String) async -> BoxItem? {
+        let cleanDst = dst.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanDst.isEmpty else { return nil }
+        busyBoxes.insert(src)
+        defer { busyBoxes.remove(src) }
+        let res = await ShellRunner.runNai(["clone", src, cleanDst, "--start"])
+        await refresh()
+        if res.code == 0 {
+            showToast("Cloned \(src) -> \(cleanDst)")
+            return boxes.first(where: { $0.name == cleanDst })
+        } else {
+            showError(res.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
+            return nil
+        }
+    }
+
     func saveSnapshot(box: String, snapName: String) async {
         busyBoxes.insert(box)
         defer { busyBoxes.remove(box) }

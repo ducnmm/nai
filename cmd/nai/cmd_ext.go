@@ -15,9 +15,54 @@ import (
 
 func cmdExt(args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: nai ext <add|ls|apply|rm> ...")
+		return fmt.Errorf("usage: nai ext <add|import-chrome|ls|apply|rm> ...")
 	}
 	switch args[0] {
+	case "import-chrome", "import":
+		asJSON := false
+		var query, override string
+		for i := 1; i < len(args); i++ {
+			a := args[i]
+			switch {
+			case a == "--json":
+				asJSON = true
+			case a == "--name" && i+1 < len(args):
+				override = args[i+1]
+				i++
+			case strings.HasPrefix(a, "--name="):
+				override = strings.TrimPrefix(a, "--name=")
+			case !strings.HasPrefix(a, "-") && query == "":
+				query = a
+			}
+		}
+		if query == "" {
+			found := ext.ScanBrowserExtensions()
+			if asJSON {
+				b, _ := json.Marshal(found)
+				fmt.Println(string(b))
+				return nil
+			}
+			if len(found) == 0 {
+				fmt.Println("No host Chrome/Brave/Arc/Chromium extensions found.")
+				return nil
+			}
+			fmt.Printf("%-10s %-34s %-12s %s\n", "BROWSER", "ID", "VERSION", "NAME")
+			for _, ex := range found {
+				fmt.Printf("%-10s %-34s %-12s %s\n", ex.Browser, ex.ID, ex.Version, ex.Name)
+			}
+			fmt.Println("\nImport extension code ONLY (never touches cookies or wallet data):")
+			fmt.Println("  nai ext import-chrome <id-or-name> [--name <alias>]")
+			return nil
+		}
+		m, srcExt, err := ext.ImportChromeExt(query, override)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("✔ Imported Chrome extension %q (%s v%s from %s) -> %s\n", srcExt.Name, srcExt.ID, srcExt.Version, srcExt.Browser, m.Dir)
+		fmt.Printf("  Code only — zero cookies, profiles, or wallet seeds copied.\n")
+		fmt.Printf("  Mount in a box: nai up <box> --ext %s\n", m.Name)
+		return nil
+
 	case "add", "install":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: nai ext add <local-path|git-url> [--name <name>]")

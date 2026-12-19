@@ -27,6 +27,7 @@ Usage:
       --ui-port 6080 --cdp-port 9222         Explicit host ports (auto-assigned by default)
       --width 1280 --height 800              Virtual display resolution
   nai stop <name>                            Gracefully stop box (0 RAM; preserves OS packages, /home, wallet)
+  nai clone <src> <dst> [--start]            Instant copy-on-write clone of a box (fresh ports, skips secrets)
   nai rm <name> [--rm-data]                  Delete container (keeps /home & profile unless --rm-data)
   nai open [name]                            Open the Live Viewer + Human Takeover UI
   nai sh [name]                              Open interactive bash shell inside box
@@ -38,6 +39,7 @@ Usage:
   nai secret ls <box>                        List configured secret names (never prints values)
   nai secret rm <box> <key>                  Remove a box secret
   nai ext add <path|git-url>                 Install a plugin (chrome | recipe | tool)
+  nai ext import-chrome [id|name]            List or import extension code from host Chrome/Brave/Arc (no cookies/data)
   nai ext ls                                 List installed extensions
   nai ext apply <box> <recipe>               Run a recipe extension inside a running box
   nai ext rm <name>                          Remove an extension
@@ -67,6 +69,8 @@ func main() {
 		err = cmdUp(os.Args[2:])
 	case "stop", "down":
 		err = cmdStop(os.Args[2:])
+	case "clone":
+		err = cmdClone(os.Args[2:])
 	case "rm", "delete":
 		err = cmdRemove(os.Args[2:])
 	case "open":
