@@ -1,10 +1,9 @@
-<img src="docs/icon.png" width="72" alt="nai" />
-
-# nai
-
-Minimal MCP sandbox & virtual Linux desktop for AI agents (macOS & Linux, plus an optional 1 MB macOS menu bar app).
-
-`~220 MiB RAM` · `0.4s resume` · `2 Go deps` · `MIT`
+<div align="center">
+  <img src="docs/icon.png" width="80" alt="nai" />
+  <h1>nai</h1>
+  <p>Minimal MCP sandbox & virtual Linux desktop for AI agents (macOS & Linux, plus an optional 1 MB macOS menu bar app).</p>
+  <p><code>~220 MiB RAM</code> · <code>0.4s resume</code> · <code>2 Go deps</code> · <code>MIT</code></p>
+</div>
 
 ![nai virtual Linux desktop](docs/desktop-preview.jpg)
 
