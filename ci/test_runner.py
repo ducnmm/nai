@@ -298,6 +298,22 @@ class TestAgentLoop(unittest.TestCase):
         self.assertEqual(verdict["status"], "FAIL")
         self.assertIn("Exceeded max_turns", verdict["summary"])
 
+    def test_repeated_tool_call_injects_loop_warning(self):
+        mcp = FakeMCPClient("guide", [{"name": "shell", "description": "run"}], {"shell": ("same output", [], False)})
+        seen_histories = []
+
+        def fake_call_llm(provider, system_prompt, history, tools, timeout=120):
+            seen_histories.append(history)
+            idx = len(seen_histories)
+            if idx <= 3:
+                return "", [{"id": f"c{idx}", "name": "shell", "arguments": {"cmd": "ls"}}]
+            return "", [{"id": "c4", "name": "report_result", "arguments": {"status": "FAIL", "summary": "loop broken"}}]
+
+        with mock.patch.object(runner, "call_llm", side_effect=fake_call_llm):
+            verdict = runner.run_agent_loop(mcp, self.provider, "Verify", max_turns=5)
+        self.assertEqual(verdict["status"], "FAIL")
+        self.assertIn("repeated this exact shell call 3 times", seen_histories[3][-1]["text"])
+
 
 if __name__ == "__main__":
     unittest.main()

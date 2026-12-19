@@ -662,6 +662,8 @@ def run_agent_loop(
     history: list[dict[str, Any]] = [{"role": "user", "text": prompt}]
     nudged = False
     turns_used = 0
+    last_call_sig = ""
+    repeat_count = 0
 
     for turn in range(1, max_turns + 1):
         turns_used = turn
@@ -715,6 +717,20 @@ def run_agent_loop(
                     provider.model,
                     turns_used,
                     time.time() - t_start,
+                )
+
+            # Guard against stuck identical tool-call loops (3+ identical consecutive calls)
+            sig = f"{fn}:{json.dumps(args, sort_keys=True, ensure_ascii=False)}"
+            if sig == last_call_sig:
+                repeat_count += 1
+            else:
+                last_call_sig = sig
+                repeat_count = 1
+            if repeat_count >= 3:
+                tool_text = (
+                    (tool_text + "\n" if tool_text else "")
+                    + f"[ci-runner warning: you repeated this exact {fn} call {repeat_count} times in a row. "
+                    + 'Do NOT repeat it again — change strategy, inspect a different signal, or call report_result(status="FAIL", ...) if blocked.]'
                 )
 
             history.append({
