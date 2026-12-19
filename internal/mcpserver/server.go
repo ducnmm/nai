@@ -173,9 +173,28 @@ func (s *Server) RunStdio(ctx context.Context) error {
 			}
 			return textResult("clicked " + a.Ref), nil, nil
 		case "fill":
-			val, secretName, err := secrets.Resolve(s.boxName, a.Value)
-			if err != nil {
-				return nil, nil, err
+			var val, secretName string
+			if strings.HasPrefix(a.Value, secrets.Prefix) {
+				curURL, err := s.cdp.ActiveURL(ctx)
+				if err != nil {
+					return nil, nil, err
+				}
+				var meta secrets.EntryMeta
+				val, secretName, meta, err = secrets.Resolve(s.boxName, a.Value, curURL)
+				if err != nil {
+					return nil, nil, err
+				}
+				if !meta.AllowAnyType {
+					isPw, kind, err := s.cdp.IsPasswordRef(ctx, a.Ref)
+					if err != nil {
+						return nil, nil, err
+					}
+					if !isPw {
+						return nil, nil, fmt.Errorf("blocked: secret %q is restricted to <input type=password> (target %s is %s); pass --allow-any-type if intended for non-password fields", secretName, a.Ref, kind)
+					}
+				}
+			} else {
+				val = a.Value
 			}
 			if err := s.cdp.FillRef(ctx, a.Ref, val); err != nil {
 				return nil, nil, err
@@ -251,15 +270,15 @@ func (s *Server) RunStdio(ctx context.Context) error {
 			}
 			return textResult(out), nil, nil
 		case "secrets":
-			keys, err := secrets.ListKeys(s.boxName)
+			items, err := secrets.List(s.boxName)
 			if err != nil {
 				return nil, nil, err
 			}
-			if len(keys) == 0 {
+			if len(items) == 0 {
 				return textResult("No secrets configured for box " + s.boxName + ". Use ask_human when credentials are required."), nil, nil
 			}
-			b, _ := json.Marshal(keys)
-			return textResult("Available secret keys (use as $secret:<key> in act/input): " + string(b)), nil, nil
+			b, _ := json.MarshalIndent(items, "", "  ")
+			return textResult("Available secrets (use as $secret:<key> in act/input; values stored in " + secrets.BackendName() + "):\n" + string(b)), nil, nil
 		default:
 			return nil, nil, fmt.Errorf("unknown inspect target: %s", a.What)
 		}
@@ -310,8 +329,9 @@ func (s *Server) RunStdio(ctx context.Context) error {
 		txt := a.Text
 		secretName := ""
 		if a.Op == "type" && strings.HasPrefix(txt, secrets.Prefix) {
+			curURL, _ := s.cdp.ActiveURL(ctx)
 			var err error
-			txt, secretName, err = secrets.Resolve(s.boxName, txt)
+			txt, secretName, _, err = secrets.Resolve(s.boxName, txt, curURL)
 			if err != nil {
 				return nil, nil, err
 			}

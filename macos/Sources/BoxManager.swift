@@ -123,10 +123,15 @@ final class BoxManager: ObservableObject {
         }
     }
 
-    func setSecret(box: String, key: String, value: String) async {
-        let res = await ShellRunner.runNai(["secret", "set", box, key, value])
+    func setSecret(box: String, key: String, value: String, origin: String = "") async {
+        var args = ["secret", "set", box, key, value]
+        let cleanOrigin = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanOrigin.isEmpty {
+            args += ["--origin", cleanOrigin]
+        }
+        let res = await ShellRunner.runNai(args)
         if res.code == 0 {
-            showToast("Saved $secret:\(key)")
+            showToast("Saved $secret:\(key) in Keychain")
             await loadSecrets(for: box)
         } else {
             showError(res.stderr)

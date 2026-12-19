@@ -742,6 +742,57 @@ func (c *Client) ClickRef(ctx context.Context, ref string) error {
 	return err
 }
 
+func (c *Client) ActiveURL(ctx context.Context) (string, error) {
+	if err := c.EnsureAttached(ctx); err != nil {
+		return "", err
+	}
+	targets, err := c.ListTargets(ctx)
+	if err != nil {
+		return "", err
+	}
+	aid := c.ActiveID()
+	for _, t := range targets {
+		if t.ID == aid {
+			return t.URL, nil
+		}
+	}
+	return "", nil
+}
+
+// IsPasswordRef returns true if the element referenced by ref is an <input type="password">.
+func (c *Client) IsPasswordRef(ctx context.Context, ref string) (bool, string, error) {
+	if err := c.EnsureAttached(ctx); err != nil {
+		return false, "", err
+	}
+	backendID, err := c.resolveRef(ref)
+	if err != nil {
+		return false, "", err
+	}
+	objID, err := c.resolveObjectID(ctx, backendID)
+	if err != nil {
+		return false, "", err
+	}
+	res, err := c.Call(ctx, "Runtime.callFunctionOn", map[string]any{
+		"objectId":      objID,
+		"returnByValue": true,
+		"functionDeclaration": `function() {
+			const tag = (this.tagName || '').toLowerCase();
+			const typ = (this.type || '').toLowerCase();
+			return tag + ':' + typ;
+		}`,
+	})
+	if err != nil {
+		return false, "", err
+	}
+	var out struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal(res, &out)
+	return out.Result.Value == "input:password", out.Result.Value, nil
+}
+
 func (c *Client) FillRef(ctx context.Context, ref, value string) error {
 	if err := c.EnsureAttached(ctx); err != nil {
 		return err

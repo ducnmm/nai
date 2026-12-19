@@ -454,30 +454,35 @@ final class NaiAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "Add Secret for \"\(box)\""
-        alert.informativeText = "Agents can fill this blindly via $secret:<key> without ever seeing the password."
+        alert.informativeText = "Stored in macOS Keychain. Optionally restrict to an allowed URL prefix (anti prompt-injection)."
 
-        let stack = NSStackView(frame: NSRect(x: 0, y: 0, width: 260, height: 58))
+        let stack = NSStackView(frame: NSRect(x: 0, y: 0, width: 280, height: 88))
         stack.orientation = .vertical
         stack.spacing = 8
 
-        let keyField = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        let keyField = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         keyField.placeholderString = "Key name (e.g. slush_pw)"
 
-        let valField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        let valField = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
         valField.placeholderString = "Password / secret value"
+
+        let originField = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        originField.placeholderString = "Allowed origin (e.g. chrome-extension://...)"
 
         stack.addArrangedSubview(keyField)
         stack.addArrangedSubview(valField)
+        stack.addArrangedSubview(originField)
         alert.accessoryView = stack
-        alert.addButton(withTitle: "Save Secret")
+        alert.addButton(withTitle: "Save to Keychain")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = keyField
 
         if alert.runModal() == .alertFirstButtonReturn {
             let k = keyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             let v = valField.stringValue
+            let o = originField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !k.isEmpty, !v.isEmpty else { return }
-            Task { await manager.setSecret(box: box, key: k, value: v) }
+            Task { await manager.setSecret(box: box, key: k, value: v, origin: o) }
         }
     }
 

@@ -609,17 +609,35 @@ func readHiddenInput(prompt string) (string, error) {
 
 func cmdSecret(args []string) error {
 	if len(args) < 1 {
-		return fmt.Errorf("usage: nai secret <set|ls|rm> <box> [key] [value]")
+		return fmt.Errorf("usage: nai secret <set|ls|rm> <box> [key] [value] [--origin <prefix>] [--allow-any-type]")
 	}
 	switch args[0] {
 	case "set":
-		if len(args) < 3 {
-			return fmt.Errorf("usage: nai secret set <box> <key> [value]")
+		// Support flags before or after positional args: nai secret set suipay slush_pw [val] --origin chrome-extension://...
+		var pos []string
+		var origins []string
+		allowAny := false
+		for i := 1; i < len(args); i++ {
+			a := args[i]
+			switch {
+			case a == "--allow-any-type":
+				allowAny = true
+			case a == "--origin" && i+1 < len(args):
+				origins = append(origins, args[i+1])
+				i++
+			case strings.HasPrefix(a, "--origin="):
+				origins = append(origins, strings.TrimPrefix(a, "--origin="))
+			default:
+				pos = append(pos, a)
+			}
 		}
-		box, key := args[1], args[2]
+		if len(pos) < 2 {
+			return fmt.Errorf("usage: nai secret set <box> <key> [value] [--origin <url-prefix>] [--allow-any-type]")
+		}
+		box, key := pos[0], pos[1]
 		val := ""
-		if len(args) >= 4 {
-			val = args[3]
+		if len(pos) >= 3 {
+			val = pos[2]
 		} else {
 			var err error
 			val, err = readHiddenInput(fmt.Sprintf("Enter secret %q for box %q: ", key, box))
@@ -627,10 +645,19 @@ func cmdSecret(args []string) error {
 				return err
 			}
 		}
-		if err := secrets.Set(box, key, val); err != nil {
+		meta := secrets.EntryMeta{Origins: origins, AllowAnyType: allowAny}
+		if err := secrets.Set(box, key, val, meta); err != nil {
 			return err
 		}
-		fmt.Printf("✔ Saved secret %q for box %q (agents can fill it blindly via $secret:%s)\n", key, box, key)
+		scope := "any origin"
+		if len(origins) > 0 {
+			scope = "origins=" + strings.Join(origins, ",")
+		}
+		pwGuard := "password-inputs only"
+		if allowAny {
+			pwGuard = "any input type"
+		}
+		fmt.Printf("✔ Saved secret %q in %s for box %q (%s; %s)\n", key, secrets.BackendName(), box, scope, pwGuard)
 		return nil
 
 	case "ls", "list":
@@ -639,21 +666,34 @@ func cmdSecret(args []string) error {
 		}
 		box := args[1]
 		asJSON := len(args) >= 3 && args[2] == "--json"
-		keys, err := secrets.ListKeys(box)
+		items, err := secrets.List(box)
 		if err != nil {
 			return err
 		}
 		if asJSON {
+			keys := make([]string, len(items))
+			for i, it := range items {
+				keys[i] = it.Key
+			}
 			b, _ := json.Marshal(keys)
 			fmt.Println(string(b))
 			return nil
 		}
-		if len(keys) == 0 {
+		if len(items) == 0 {
 			fmt.Printf("No secrets configured for box %q.\n", box)
 			return nil
 		}
-		for _, k := range keys {
-			fmt.Printf("  $secret:%s\n", k)
+		fmt.Printf("Storage backend: %s\n", secrets.BackendName())
+		for _, it := range items {
+			scope := "any origin"
+			if len(it.Origins) > 0 {
+				scope = strings.Join(it.Origins, ", ")
+			}
+			guard := "password-only"
+			if it.AllowAnyType {
+				guard = "any-input"
+			}
+			fmt.Printf("  $secret:%-16s [%s] (%s)\n", it.Key, guard, scope)
 		}
 		return nil
 
@@ -664,7 +704,7 @@ func cmdSecret(args []string) error {
 		if err := secrets.Delete(args[1], args[2]); err != nil {
 			return err
 		}
-		fmt.Printf("✔ Removed secret %q from box %q\n", args[2], args[1])
+		fmt.Printf("✔ Removed secret %q from %s (box %q)\n", args[2], secrets.BackendName(), args[1])
 		return nil
 
 	default:
