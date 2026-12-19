@@ -29,12 +29,28 @@ inputs:
     description: "Newline-separated blind secret bindings: key=ENV_VAR[::origin_prefix] (reads from step env via --from-env; never logged)"
     required: false
     default: ""
+  prompt:
+    description: "Natural-language E2E test prompt run by the built-in zero-dep CI runner (auto-detects DEEPSEEK/OPENAI/GEMINI/OPENROUTER/ANTHROPIC/NAI_LLM_API_KEY)"
+    required: false
+    default: ""
+  model:
+    description: "Optional LLM model override for prompt mode (e.g. deepseek-chat, gpt-4.1-mini, claude-sonnet-4-20250514)"
+    required: false
+    default: ""
+  base-url:
+    description: "Optional LLM API base URL override for prompt mode (required with NAI_LLM_API_KEY)"
+    required: false
+    default: ""
+  max-turns:
+    description: "Maximum agent turns for prompt mode"
+    required: false
+    default: "40"
   run:
-    description: "Optional test or headless agent command to run inside the workflow while the box is up"
+    description: "Optional custom test or external agent command (claude -p, Playwright, etc.) to run instead of prompt mode"
     required: false
     default: ""
   artifacts-dir:
-    description: "Directory where screen.jpg, pages.txt, trace.log, naid.log, and summary.md are written"
+    description: "Directory where verdict.json, verdict.md, screen.jpg, pages.txt, trace.log, naid.log, and summary.md are written"
     required: false
     default: "nai-artifacts"
   go-version:
@@ -72,8 +88,14 @@ runs:
         INPUT_SKILLS: ${{ inputs.skills }}
         INPUT_SECRETS: ${{ inputs.secrets }}
         INPUT_ARTIFACTS_DIR: ${{ inputs.artifacts-dir }}
+        INPUT_HAS_PROMPT: ${{ inputs.prompt != '' }}
+        INPUT_HAS_RUN: ${{ inputs.run != '' }}
       run: |
         set -euo pipefail
+        if [ "$INPUT_HAS_PROMPT" = "true" ] && [ "$INPUT_HAS_RUN" = "true" ]; then
+          echo "ERROR: specify either 'prompt' or 'run', not both." >&2
+          exit 1
+        fi
         mkdir -p "$HOME/.local/bin" "$INPUT_ARTIFACTS_DIR"
         export PATH="$HOME/.local/bin:$PATH"
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -147,6 +169,38 @@ runs:
         echo "box=$INPUT_BOX" >> "$GITHUB_OUTPUT"
         echo "mcp-config=$MCP_CFG" >> "$GITHUB_OUTPUT"
 
+    - name: Run AI E2E prompt & collect CI report
+      if: inputs.prompt != ''
+      shell: bash
+      env:
+        INPUT_BOX: ${{ inputs.box }}
+        INPUT_ARTIFACTS_DIR: ${{ inputs.artifacts-dir }}
+        NAI_PROMPT: ${{ inputs.prompt }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_BASE_URL: ${{ inputs.base-url }}
+        INPUT_MAX_TURNS: ${{ inputs.max-turns }}
+      run: |
+        set +e
+        RUNNER_ARGS=(
+          "${{ github.action_path }}/ci/runner.py"
+          --mcp-config "$NAI_MCP_CONFIG"
+          --max-turns "$INPUT_MAX_TURNS"
+          --out-dir "$INPUT_ARTIFACTS_DIR"
+        )
+        [ -n "$INPUT_MODEL" ] && RUNNER_ARGS+=(--model "$INPUT_MODEL")
+        [ -n "$INPUT_BASE_URL" ] && RUNNER_ARGS+=(--base-url "$INPUT_BASE_URL")
+        python3 "${RUNNER_ARGS[@]}"
+        CODE=$?
+        set -e
+
+        nai report "$INPUT_BOX" --out "$INPUT_ARTIFACTS_DIR" || true
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          [ -f "$INPUT_ARTIFACTS_DIR/verdict.md" ] && cat "$INPUT_ARTIFACTS_DIR/verdict.md" >> "$GITHUB_STEP_SUMMARY"
+          [ -f "$INPUT_ARTIFACTS_DIR/summary.md" ] && cat "$INPUT_ARTIFACTS_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        nai stop "$INPUT_BOX" || true
+        exit "$CODE"
+
     - name: Run E2E command & collect CI report
       if: inputs.run != ''
       shell: bash
@@ -167,7 +221,7 @@ runs:
         exit "$CODE"
 
     - name: Upload nai CI artifacts
-      if: always() && inputs.run != ''
+      if: always() && (inputs.run != '' || inputs.prompt != '')
       uses: actions/upload-artifact@v4
       with:
         name: nai-report-${{ inputs.box }}

@@ -70,25 +70,26 @@ nai ext add ./examples/extensions/box-info                  # custom MCP tool ex
 nai ext add ./examples/extensions/dev-extras && nai ext apply mybox dev-extras
 ```
 
-## GitHub Actions (Headless Agent E2E in CI)
+## GitHub Actions (AI E2E in CI)
 
-Run real headed Chromium + Chrome extensions + blind secrets + `./.nai/skills/` directly on `ubuntu-latest` with `uses: ducnmm/nai@main` (`--ci` fails fast on `ask_human`, auto-collects screenshot, pages & trace artifacts):
+Run real headed Chromium + Chrome extensions + blind secrets + `./.nai/skills/` on `ubuntu-latest` with just a `prompt:` and any LLM API key (`DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, or `NAI_LLM_API_KEY` + `NAI_LLM_BASE_URL`). Fails fast on `ask_human` and writes `verdict.md`, screenshot, and trace artifacts to the Job Summary:
 
 ```yaml
 - uses: ducnmm/nai@main
   env:
+    DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
     TEST_WALLET_PW: ${{ secrets.TEST_WALLET_PW }}
-    ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   with:
     mirror: "3000"
     ext: ./extensions/slush
     skills: ./.nai/skills/suipay-agentpayments
     secrets: |
       slush_pw=TEST_WALLET_PW::chrome-extension://opcgpfmipidbgpenhmajoajpbobppdil/
-    run: |
-      claude -p "Follow hot skill suipay-agentpayments and verify E2E." \
-        --mcp-config "$NAI_MCP_CONFIG" --allowedTools "mcp__nai__*"
+    prompt: |
+      Follow hot skill suipay-agentpayments, verify checkout + zero 5xx errors.
 ```
+
+Prefer your own harness (`claude -p`, `codex`, Playwright)? Swap `prompt:` for `run:` and use `"$NAI_MCP_CONFIG"`.
 
 ## MCP Tools
 
