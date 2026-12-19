@@ -2,6 +2,8 @@ package skills
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -19,10 +21,12 @@ type TraceEntry struct {
 
 // TraceRecorder maintains a lightweight in-memory ring buffer of MCP actions for
 // Cold -> Hot skill distillation while scrubbing accidental API keys / private keys.
+// When filePath is set (e.g. in CI), every recorded line is also appended to disk.
 type TraceRecorder struct {
-	mu      sync.Mutex
-	maxLen  int
-	entries []TraceEntry
+	mu       sync.Mutex
+	maxLen   int
+	entries  []TraceEntry
+	filePath string
 }
 
 func NewTraceRecorder(maxLen int) *TraceRecorder {
@@ -30,6 +34,15 @@ func NewTraceRecorder(maxLen int) *TraceRecorder {
 		maxLen = 80
 	}
 	return &TraceRecorder{maxLen: maxLen}
+}
+
+func (r *TraceRecorder) SetOutputFile(path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.filePath = strings.TrimSpace(path)
+	if r.filePath != "" {
+		_ = os.MkdirAll(filepath.Dir(r.filePath), 0o755)
+	}
 }
 
 func scrubTraceText(s string) string {
@@ -57,6 +70,23 @@ func (r *TraceRecorder) Record(tool, summary, url string, ok bool, errMsg string
 	r.entries = append(r.entries, e)
 	if len(r.entries) > r.maxLen {
 		r.entries = r.entries[len(r.entries)-r.maxLen:]
+	}
+	if r.filePath != "" {
+		if f, err := os.OpenFile(r.filePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+			status := "OK"
+			if !e.OK {
+				status = "ERR"
+			}
+			line := fmt.Sprintf("[%s] %s (%dms) %s — %s", e.Time, status, e.DurationMs, e.Tool, e.Summary)
+			if e.URL != "" {
+				line += " @ " + e.URL
+			}
+			if e.Error != "" {
+				line += " | err: " + e.Error
+			}
+			_, _ = fmt.Fprintln(f, line)
+			_ = f.Close()
+		}
 	}
 }
 

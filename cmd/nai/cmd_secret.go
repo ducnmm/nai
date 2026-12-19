@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -37,11 +38,20 @@ func cmdSecret(args []string) error {
 		var pos []string
 		var origins []string
 		allowAny := false
+		fromEnv := ""
+		fromStdin := false
 		for i := 1; i < len(args); i++ {
 			a := args[i]
 			switch {
 			case a == "--allow-any-type":
 				allowAny = true
+			case a == "--stdin":
+				fromStdin = true
+			case a == "--from-env" && i+1 < len(args):
+				fromEnv = args[i+1]
+				i++
+			case strings.HasPrefix(a, "--from-env="):
+				fromEnv = strings.TrimPrefix(a, "--from-env=")
 			case a == "--origin" && i+1 < len(args):
 				origins = append(origins, args[i+1])
 				i++
@@ -52,13 +62,26 @@ func cmdSecret(args []string) error {
 			}
 		}
 		if len(pos) < 2 {
-			return fmt.Errorf("usage: nai secret set <box> <key> [value] [--origin <url-prefix>] [--allow-any-type]")
+			return fmt.Errorf("usage: nai secret set <box> <key> [value] [--from-env VAR | --stdin] [--origin <url-prefix>] [--allow-any-type]")
 		}
 		box, key := pos[0], pos[1]
 		val := ""
-		if len(pos) >= 3 {
+		switch {
+		case fromEnv != "":
+			var ok bool
+			val, ok = os.LookupEnv(fromEnv)
+			if !ok || val == "" {
+				return fmt.Errorf("environment variable %q is unset or empty", fromEnv)
+			}
+		case fromStdin:
+			b, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				return err
+			}
+			val = strings.TrimRight(string(b), "\r\n")
+		case len(pos) >= 3:
 			val = pos[2]
-		} else {
+		default:
 			var err error
 			val, err = readHiddenInput(fmt.Sprintf("Enter secret %q for box %q: ", key, box))
 			if err != nil {

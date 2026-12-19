@@ -124,3 +124,21 @@ func TestTraceRecorderRingBufferAndRedaction(t *testing.T) {
 		t.Fatalf("expected API key to be scrubbed in trace output: %s", formatted)
 	}
 }
+
+func TestTraceRecorderOutputFile(t *testing.T) {
+	tmp := t.TempDir()
+	out := filepath.Join(tmp, "ci", "trace.log")
+	tr := NewTraceRecorder(10)
+	tr.SetOutputFile(out)
+	tr.Record("pages", "open", "https://example.com", true, "", 12*time.Millisecond)
+	tr.Record("ask_human", "blocked", "", false, "CI mode disabled", 1*time.Millisecond)
+
+	b, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatalf("expected trace file on disk: %v", err)
+	}
+	s := string(b)
+	if !strings.Contains(s, "pages — open @ https://example.com") || !strings.Contains(s, "CI mode disabled") {
+		t.Fatalf("unexpected trace file content: %s", s)
+	}
+}

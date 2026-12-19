@@ -1,0 +1,175 @@
+name: "nai — MCP Desktop Sandbox for CI"
+description: "Spin up a ~220 MiB headed Chromium Linux box with Chrome extensions, blind secrets, and Cold->Hot skills for AI agent E2E testing in GitHub Actions."
+branding:
+  icon: "monitor"
+  color: "blue"
+
+inputs:
+  box:
+    description: "Box name to start"
+    required: false
+    default: "ci"
+  mirror:
+    description: "Comma-separated host localhost ports to mirror into the box (e.g. 3000,8080)"
+    required: false
+    default: ""
+  url:
+    description: "Initial URL to open in Chromium"
+    required: false
+    default: ""
+  ext:
+    description: "Newline-separated paths to unpacked Chrome extensions"
+    required: false
+    default: ""
+  skills:
+    description: "Newline-separated paths to SKILL.md directories to install"
+    required: false
+    default: ""
+  secrets:
+    description: "Newline-separated blind secret bindings: key=ENV_VAR[::origin_prefix] (reads from step env via --from-env; never logged)"
+    required: false
+    default: ""
+  run:
+    description: "Optional test or headless agent command to run inside the workflow while the box is up"
+    required: false
+    default: ""
+  artifacts-dir:
+    description: "Directory where screen.jpg, pages.txt, trace.log, naid.log, and summary.md are written"
+    required: false
+    default: "nai-artifacts"
+  go-version:
+    description: "Go version used to compile nai & naid"
+    required: false
+    default: "1.23"
+
+outputs:
+  box:
+    description: "Active box name"
+    value: ${{ steps.setup.outputs.box }}
+  mcp-config:
+    description: "Path to generated nai-mcp.json config for MCP clients (claude --mcp-config, etc.)"
+    value: ${{ steps.setup.outputs.mcp-config }}
+  artifacts-dir:
+    description: "Path to CI report artifacts directory"
+    value: ${{ inputs.artifacts-dir }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: ${{ inputs.go-version }}
+
+    - name: Build & start nai sandbox
+      id: setup
+      shell: bash
+      env:
+        INPUT_BOX: ${{ inputs.box }}
+        INPUT_MIRROR: ${{ inputs.mirror }}
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_EXT: ${{ inputs.ext }}
+        INPUT_SKILLS: ${{ inputs.skills }}
+        INPUT_SECRETS: ${{ inputs.secrets }}
+        INPUT_ARTIFACTS_DIR: ${{ inputs.artifacts-dir }}
+      run: |
+        set -euo pipefail
+        mkdir -p "$HOME/.local/bin" "$INPUT_ARTIFACTS_DIR"
+        export PATH="$HOME/.local/bin:$PATH"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+        # 1. Build nai host CLI and Linux box image (auto-detects amd64/arm64)
+        (cd "${{ github.action_path }}" && go build -trimpath -ldflags="-s -w" -o "$HOME/.local/bin/nai" ./cmd/nai)
+        nai build --dir "${{ github.action_path }}"
+
+        # 2. Install any requested hot skills
+        if [ -n "$INPUT_SKILLS" ]; then
+          while IFS= read -r sk; do
+            sk="$(echo "$sk" | xargs)"
+            [ -z "$sk" ] && continue
+            nai skill add "$sk"
+          done <<< "$INPUT_SKILLS"
+        fi
+
+        # 3. Start box
+        UP_ARGS=(up "$INPUT_BOX")
+        [ -n "$INPUT_MIRROR" ] && UP_ARGS+=(--mirror "$INPUT_MIRROR")
+        [ -n "$INPUT_URL" ] && UP_ARGS+=(--url "$INPUT_URL")
+        if [ -n "$INPUT_EXT" ]; then
+          while IFS= read -r ex; do
+            ex="$(echo "$ex" | xargs)"
+            [ -z "$ex" ] && continue
+            UP_ARGS+=(--ext "$ex")
+          done <<< "$INPUT_EXT"
+        fi
+        nai "${UP_ARGS[@]}"
+
+        # 4. Bind blind secrets from runner environment variables (never printed)
+        if [ -n "$INPUT_SECRETS" ]; then
+          while IFS= read -r line; do
+            line="$(echo "$line" | xargs)"
+            [ -z "$line" ] && continue
+            key="${line%%=*}"
+            rest="${line#*=}"
+            env_var="${rest%%::*}"
+            origin=""
+            if [[ "$rest" == *"::"* ]]; then
+              origin="${rest#*::}"
+            fi
+            if [ -n "$origin" ]; then
+              nai secret set "$INPUT_BOX" "$key" --from-env "$env_var" --origin "$origin"
+            else
+              nai secret set "$INPUT_BOX" "$key" --from-env "$env_var"
+            fi
+          done <<< "$INPUT_SECRETS"
+        fi
+
+        # 5. Generate ready-to-use MCP config (CI fail-fast mode + trace file)
+        ABS_ART="$(cd "$INPUT_ARTIFACTS_DIR" && pwd)"
+        TRACE_PATH="$ABS_ART/trace.log"
+        MCP_CFG="$ABS_ART/nai-mcp.json"
+        cat > "$MCP_CFG" <<EOF
+        {
+          "mcpServers": {
+            "nai": {
+              "command": "$HOME/.local/bin/nai",
+              "args": ["mcp", "--box", "$INPUT_BOX", "--ci", "--trace-out", "$TRACE_PATH"]
+            }
+          }
+        }
+        EOF
+
+        echo "NAI_CI=1" >> "$GITHUB_ENV"
+        echo "NAI_BOX=$INPUT_BOX" >> "$GITHUB_ENV"
+        echo "NAI_TRACE_OUT=$TRACE_PATH" >> "$GITHUB_ENV"
+        echo "NAI_MCP_CONFIG=$MCP_CFG" >> "$GITHUB_ENV"
+
+        echo "box=$INPUT_BOX" >> "$GITHUB_OUTPUT"
+        echo "mcp-config=$MCP_CFG" >> "$GITHUB_OUTPUT"
+
+    - name: Run E2E command & collect CI report
+      if: inputs.run != ''
+      shell: bash
+      env:
+        INPUT_BOX: ${{ inputs.box }}
+        INPUT_ARTIFACTS_DIR: ${{ inputs.artifacts-dir }}
+      run: |
+        set +e
+        bash -e -c ${{ toJSON(inputs.run) }}
+        CODE=$?
+        set -e
+
+        nai report "$INPUT_BOX" --out "$INPUT_ARTIFACTS_DIR" || true
+        if [ -f "$INPUT_ARTIFACTS_DIR/summary.md" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          cat "$INPUT_ARTIFACTS_DIR/summary.md" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        nai stop "$INPUT_BOX" || true
+        exit "$CODE"
+
+    - name: Upload nai CI artifacts
+      if: always() && inputs.run != ''
+      uses: actions/upload-artifact@v4
+      with:
+        name: nai-report-${{ inputs.box }}
+        path: ${{ inputs.artifacts-dir }}
+        if-no-files-found: ignore

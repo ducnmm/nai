@@ -70,6 +70,26 @@ nai ext add ./examples/extensions/box-info                  # custom MCP tool ex
 nai ext add ./examples/extensions/dev-extras && nai ext apply mybox dev-extras
 ```
 
+## GitHub Actions (Headless Agent E2E in CI)
+
+Run real headed Chromium + Chrome extensions + blind secrets + `./.nai/skills/` directly on `ubuntu-latest` with `uses: ducnmm/nai@main` (`--ci` fails fast on `ask_human`, auto-collects screenshot, pages & trace artifacts):
+
+```yaml
+- uses: ducnmm/nai@main
+  env:
+    TEST_WALLET_PW: ${{ secrets.TEST_WALLET_PW }}
+    ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  with:
+    mirror: "3000"
+    ext: ./extensions/slush
+    skills: ./.nai/skills/suipay-agentpayments
+    secrets: |
+      slush_pw=TEST_WALLET_PW::chrome-extension://opcgpfmipidbgpenhmajoajpbobppdil/
+    run: |
+      claude -p "Follow hot skill suipay-agentpayments and verify E2E." \
+        --mcp-config "$NAI_MCP_CONFIG" --allowedTools "mcp__nai__*"
+```
+
 ## MCP Tools
 
 | Tool | Purpose |

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"nai/internal/boxclient"
+	"nai/internal/cdp"
 	"nai/internal/docker"
 	"nai/internal/ext"
 	"nai/internal/secrets"
@@ -341,6 +342,93 @@ func cmdList(args []string) error {
 		}
 		fmt.Printf("%-14s %-10s %-24s %-10d %s\n", it.Name, it.Status, viewer, it.CDPPort, strings.Join(it.MirrorPorts, ","))
 	}
+	return nil
+}
+
+func cmdReport(args []string) error {
+	var boxName string
+	outDir := "./nai-artifacts"
+	traceFile := strings.TrimSpace(os.Getenv("NAI_TRACE_OUT"))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--out" && i+1 < len(args):
+			outDir = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--out="):
+			outDir = strings.TrimPrefix(a, "--out=")
+		case a == "--trace" && i+1 < len(args):
+			traceFile = args[i+1]
+			i++
+		case !strings.HasPrefix(a, "-") && boxName == "":
+			boxName = a
+		}
+	}
+	meta, err := resolveBox(boxName)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	var summary strings.Builder
+	fmt.Fprintf(&summary, "### nai CI report (`%s`)\n\n", meta.Name)
+
+	// 1. Capture final full-res screenshot
+	if img, w, h, err := boxclient.New(meta.UIPort).Screen(ctx, 85, 1.0); err == nil && len(img) > 0 {
+		_ = os.WriteFile(filepath.Join(outDir, "screen.jpg"), img, 0o644)
+		fmt.Fprintf(&summary, "- **Screenshot:** `screen.jpg` (%sx%s)\n", w, h)
+	} else if err != nil {
+		fmt.Fprintf(&summary, "- **Screenshot:** unavailable (%v)\n", err)
+	}
+
+	// 2. Dump open browser pages (tabs & extension popups)
+	if targets, err := cdp.New(meta.CDPPort).ListTargets(ctx); err == nil {
+		var pb strings.Builder
+		for _, t := range targets {
+			kind := "tab"
+			if strings.HasPrefix(t.URL, "chrome-extension://") {
+				kind = "ext-popup"
+			}
+			fmt.Fprintf(&pb, "[%s] (%s) %s — %s\n", t.ID[:min(8, len(t.ID))], kind, t.Title, t.URL)
+		}
+		_ = os.WriteFile(filepath.Join(outDir, "pages.txt"), []byte(pb.String()), 0o644)
+		fmt.Fprintf(&summary, "- **Open browser targets (%d):**\n", len(targets))
+		for _, t := range targets {
+			fmt.Fprintf(&summary, "  - `%s` — %s\n", t.Title, t.URL)
+		}
+	}
+
+	// 3. Tail container daemon logs
+	if logs, err := exec.Command("docker", "logs", "--tail", "200", meta.Container).CombinedOutput(); err == nil && len(logs) > 0 {
+		_ = os.WriteFile(filepath.Join(outDir, "naid.log"), logs, 0o644)
+	}
+
+	// 4. Include MCP action trace if present
+	if traceFile != "" {
+		if b, err := os.ReadFile(traceFile); err == nil && len(b) > 0 {
+			dstTrace := filepath.Join(outDir, "trace.log")
+			if absSrc, _ := filepath.Abs(traceFile); absSrc != "" {
+				if absDst, _ := filepath.Abs(dstTrace); absSrc != absDst {
+					_ = os.WriteFile(dstTrace, b, 0o644)
+				}
+			}
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			if len(lines) > 25 {
+				lines = lines[len(lines)-25:]
+			}
+			fmt.Fprintf(&summary, "\n<details><summary>Last %d MCP actions</summary>\n\n```text\n%s\n```\n</details>\n",
+				len(lines), strings.Join(lines, "\n"))
+		}
+	}
+
+	sumPath := filepath.Join(outDir, "summary.md")
+	_ = os.WriteFile(sumPath, []byte(summary.String()), 0o644)
+	fmt.Printf("✔ Wrote CI report artifacts to %s (screen.jpg, pages.txt, naid.log, summary.md)\n", outDir)
 	return nil
 }
 

@@ -19,10 +19,16 @@ import (
 	"nai/internal/skills"
 )
 
+type Options struct {
+	CIMode   bool
+	TraceOut string
+}
+
 type Server struct {
 	boxName      string
 	uiPort       int
 	cdpPort      int
+	ciMode       bool
 	cdp          *cdp.Client
 	box          *boxclient.Client
 	trace        *skills.TraceRecorder
@@ -30,14 +36,23 @@ type Server struct {
 	hintedSkills map[string]bool
 }
 
-func New(boxName string, uiPort, cdpPort int) *Server {
+func New(boxName string, uiPort, cdpPort int, opts ...Options) *Server {
+	var opt Options
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	tr := skills.NewTraceRecorder(80)
+	if opt.TraceOut != "" {
+		tr.SetOutputFile(opt.TraceOut)
+	}
 	return &Server{
 		boxName:      boxName,
 		uiPort:       uiPort,
 		cdpPort:      cdpPort,
+		ciMode:       opt.CIMode,
 		cdp:          cdp.New(cdpPort),
 		box:          boxclient.New(uiPort),
-		trace:        skills.NewTraceRecorder(80),
+		trace:        tr,
 		hintedSkills: make(map[string]bool),
 	}
 }
@@ -58,7 +73,11 @@ func notifyMac(title, body string) {
 
 func (s *Server) buildInstructions() string {
 	all, _ := skills.List()
-	return fmt.Sprintf(`nai sandbox guide (box=%s):
+	ciNote := ""
+	if s.ciMode {
+		ciNote = "\nCI MODE ACTIVE (unattended): ask_human is disabled and fails fast. Rely on hot skills and $secret:<key>."
+	}
+	return fmt.Sprintf(`nai sandbox guide (box=%s):%s
 
 COLD USE (first time on an app/flow):
 - Always call snapshot(wait_ms=2000) before act(op="click"|"fill") to obtain fresh @eN refs.
@@ -72,7 +91,7 @@ HOT USE (reusable skills — Cold -> Hot promotion):
 - After solving a new multi-step flow cold, call skill(action="trace") to review what worked, then distill verified steps and gotchas into a SKILL.md via skill(action="save") so future runs execute hot in far fewer turns.
 
 Installed hot skills:
-%s`, s.boxName, skills.FormatIndex(all))
+%s`, s.boxName, ciNote, skills.FormatIndex(all))
 }
 
 func (s *Server) hotSkillHint(urls []string) string {
@@ -475,6 +494,11 @@ func (s *Server) RunStdio(ctx context.Context) error {
 		start := time.Now()
 		if a.Message == "" {
 			a.Message = "Human assistance requested"
+		}
+		if s.ciMode {
+			errMsg := fmt.Sprintf("CI mode (--ci): ask_human is disabled in unattended runs (requested: %q). Use a hot skill, blind $secret:<key>, or OS input() instead.", a.Message)
+			s.trace.Record("ask_human", a.Message, "", false, errMsg, time.Since(start))
+			return nil, nil, fmt.Errorf("%s", errMsg)
 		}
 		timeout := a.TimeoutSec
 		if timeout <= 0 {

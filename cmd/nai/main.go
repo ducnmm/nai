@@ -32,10 +32,11 @@ Usage:
   nai open [name]                            Open the Live Viewer + Human Takeover UI
   nai sh [name]                              Open interactive bash shell inside box
   nai ls                                     List all boxes and ports
+  nai report <box> [--out ./nai-artifacts]   Dump screenshot, open pages, logs & trace for CI artifacts
   nai snapshot save <box> <snap>             Save profile + /home/nai snapshot (e.g. slush-ready)
   nai snapshot restore <box> <snap>          Restore snapshot cleanly
   nai snapshot ls [box]                      List saved snapshots
-  nai secret set <box> <key> [value]         Store password/secret in Keychain for blind $secret:<key> injection
+  nai secret set <box> <key> [value]         Store password/secret (supports --from-env VAR, --stdin, --origin)
   nai secret ls <box>                        List configured secret names (never prints values)
   nai secret rm <box> <key>                  Remove a box secret
   nai ext add <path|git-url>                 Install a plugin (chrome | recipe | tool)
@@ -47,7 +48,8 @@ Usage:
   nai skill show <name>                      Display a skill's SKILL.md playbook
   nai skill add <path|git-url>               Install a reusable skill directory
   nai skill rm <name>                        Remove a global skill
-  nai mcp [--box <name>]                     Start stdio MCP server (9 core tools + tool extensions)
+  nai mcp [--box <name>] [--ci] [--trace-out <file>]
+                                             Start stdio MCP server (9 core tools + tool extensions)
 `)
 }
 
@@ -79,6 +81,8 @@ func main() {
 		err = cmdShell(os.Args[2:])
 	case "ls", "list":
 		err = cmdList(os.Args[2:])
+	case "report":
+		err = cmdReport(os.Args[2:])
 	case "snapshot", "snap":
 		err = cmdSnapshot(os.Args[2:])
 	case "secret", "secrets":
@@ -147,6 +151,8 @@ func cmdBuild(args []string) error {
 func cmdMCP(args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ExitOnError)
 	boxName := fs.String("box", "", "target box name (auto-detects if only 1 box is running)")
+	ciFlag := fs.Bool("ci", false, "unattended CI mode (fail fast on ask_human instead of blocking)")
+	traceOut := fs.String("trace-out", "", "append scrubbed MCP action trace lines to file")
 	_ = fs.Parse(args)
 
 	meta, err := resolveBox(*boxName)
@@ -156,6 +162,14 @@ func cmdMCP(args []string) error {
 	if docker.ContainerStatus(meta.Name) != "running" {
 		return fmt.Errorf("box %q is not running — run `nai up %s` first", meta.Name, meta.Name)
 	}
-	srv := mcpserver.New(meta.Name, meta.UIPort, meta.CDPPort)
+	ciMode := *ciFlag || os.Getenv("NAI_CI") == "1" || strings.EqualFold(os.Getenv("NAI_CI"), "true") || os.Getenv("GITHUB_ACTIONS") == "true"
+	tPath := strings.TrimSpace(*traceOut)
+	if tPath == "" {
+		tPath = strings.TrimSpace(os.Getenv("NAI_TRACE_OUT"))
+	}
+	srv := mcpserver.New(meta.Name, meta.UIPort, meta.CDPPort, mcpserver.Options{
+		CIMode:   ciMode,
+		TraceOut: tPath,
+	})
 	return srv.RunStdio(context.Background())
 }
