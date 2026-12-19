@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 220" width="960" height="220">
+  <defs>
+    <linearGradient id="bg-l" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="55%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#eef2ff"/>
+    </linearGradient>
+    <linearGradient id="accent-l" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="50%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="960" height="220" rx="18" fill="url(#bg-l)"/>
+  <rect x="1" y="1" width="958" height="218" rx="17" fill="none" stroke="#cbd5e1" stroke-width="1.5"/>
+
+  <g fill="#cbd5e1" opacity="0.8">
+    <circle cx="760" cy="44" r="1.5"/><circle cx="790" cy="44" r="1.5"/><circle cx="820" cy="44" r="1.5"/><circle cx="850" cy="44" r="1.5"/><circle cx="880" cy="44" r="1.5"/><circle cx="910" cy="44" r="1.5"/>
+    <circle cx="760" cy="74" r="1.5"/><circle cx="790" cy="74" r="1.5"/><circle cx="820" cy="74" r="1.5"/><circle cx="850" cy="74" r="1.5"/><circle cx="880" cy="74" r="1.5"/><circle cx="910" cy="74" r="1.5"/>
+    <circle cx="760" cy="104" r="1.5"/><circle cx="790" cy="104" r="1.5"/><circle cx="820" cy="104" r="1.5"/><circle cx="850" cy="104" r="1.5"/><circle cx="880" cy="104" r="1.5"/><circle cx="910" cy="104" r="1.5"/>
+    <circle cx="760" cy="134" r="1.5"/><circle cx="790" cy="134" r="1.5"/><circle cx="820" cy="134" r="1.5"/><circle cx="850" cy="134" r="1.5"/><circle cx="880" cy="134" r="1.5"/><circle cx="910" cy="134" r="1.5"/>
+    <circle cx="760" cy="164" r="1.5"/><circle cx="790" cy="164" r="1.5"/><circle cx="820" cy="164" r="1.5"/><circle cx="850" cy="164" r="1.5"/><circle cx="880" cy="164" r="1.5"/><circle cx="910" cy="164" r="1.5"/>
+  </g>
+
+  <g transform="translate(52, 54)">
+    <rect x="0" y="0" width="96" height="72" rx="14" fill="#ffffff" stroke="url(#accent-l)" stroke-width="2.2"/>
+    <rect x="14" y="14" width="68" height="44" rx="7" fill="#0f172a" stroke="#cbd5e1" stroke-width="1"/>
+    <path d="M24 30 L32 36 L24 42" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="38" y="34" width="16" height="4" rx="2" fill="#34d399"/>
+    <rect x="86" y="22" width="4" height="28" rx="2" fill="#0284c7" opacity="0.9"/>
+  </g>
+
+  <text x="176" y="102" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="56" font-weight="800" fill="#0f172a" letter-spacing="-1">nai</text>
+  <rect x="292" y="66" width="68" height="26" rx="13" fill="#e0f2fe" stroke="#7dd3fc" stroke-width="1"/>
+  <text x="326" y="83" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600" fill="#0369a1">v0.5</text>
+
+  <text x="178" y="138" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="19" font-weight="500" fill="#334155">Ultra-minimal virtual Linux desktop, native macOS menu bar app &amp; MCP sandbox</text>
+
+  <g transform="translate(178, 158)" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" font-weight="600">
+    <rect x="0" y="0" width="122" height="26" rx="13" fill="#e0f2fe" stroke="#bae6fd"/>
+    <text x="61" y="17" text-anchor="middle" fill="#0369a1">~220 MiB RAM</text>
+
+    <rect x="132" y="0" width="114" height="26" rx="13" fill="#d1fae5" stroke="#a7f3d0"/>
+    <text x="189" y="17" text-anchor="middle" fill="#047857">0.4s resume</text>
+
+    <rect x="256" y="0" width="144" height="26" rx="13" fill="#e0e7ff" stroke="#c7d2fe"/>
+    <text x="328" y="17" text-anchor="middle" fill="#4338ca">Keychain Secrets</text>
+
+    <rect x="410" y="0" width="146" height="26" rx="13" fill="#fef3c7" stroke="#fde68a"/>
+    <text x="483" y="17" text-anchor="middle" fill="#b45309">Cold → Hot Skills</text>
+  </g>
+</svg>
